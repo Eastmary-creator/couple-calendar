@@ -67,6 +67,7 @@ class MainActivity : AppCompatActivity() {
     private var fileCallback: ValueCallback<Array<Uri>>? = null
     private var pageLoaded = false
     private var pendingAdd = false
+    private var pendingSyncPayload: String? = null
     private var pollHandler: Handler? = null
     private var settingsDialog: AlertDialog? = null
     private var dialogStatus: TextView? = null
@@ -171,6 +172,12 @@ class MainActivity : AppCompatActivity() {
 
             override fun onPageFinished(view: WebView, url: String) {
                 pageLoaded = true
+                val pend = pendingSyncPayload
+                if (pend != null) {
+                    pendingSyncPayload = null
+                    evalSyncPayload(pend)
+                    return
+                }
                 pollStorage()
                 if (pendingAdd) {
                     pendingAdd = false
@@ -331,6 +338,17 @@ class MainActivity : AppCompatActivity() {
                 put("config", cfg)
                 put("roomCode", room)
             }.toString()
+            if (!pageLoaded) {
+                pendingSyncPayload = payload
+                return
+            }
+            evalSyncPayload(payload)
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun evalSyncPayload(payload: String) {
+        try {
             val quoted = JSONObject.quote(payload)
             val js = "(function(){try{localStorage.setItem('cc_sync_v1', $quoted); location.reload(); return 'ok';}catch(e){return 'err';}})();"
             webView.evaluateJavascript(js, null)

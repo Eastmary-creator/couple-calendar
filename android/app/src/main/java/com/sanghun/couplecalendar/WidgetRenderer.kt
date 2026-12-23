@@ -375,7 +375,8 @@ object WidgetRenderer {
                     val pad = 3.2f * scale
                     val maxTextW = (x2 - x1) - pad * 2f
                     if (maxTextW > 7f * scale) {
-                        val showTime = !bar.ev.allDay && bar.ev.startTime.isNotBlank() && bar.ev.start == bar.ev.end
+                        val showTime = !bar.ev.allDay && bar.ev.startTime.isNotBlank() &&
+                            bar.ev.start == bar.ev.end && bar.c2 > bar.c1
                         val label = if (showTime) "${bar.ev.startTime} ${bar.ev.title}" else bar.ev.title
                         val ell = TextUtils.ellipsize(label, barTextPaint, maxTextW, TextUtils.TruncateAt.END).toString()
                         val ty = y1 + barH * 0.5f - (barTextPaint.ascent() + barTextPaint.descent()) / 2f

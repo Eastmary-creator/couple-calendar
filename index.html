@@ -40,10 +40,11 @@
       --shadow:0 12px 32px rgba(0,0,0,.5);
       color-scheme:dark;
     }
-    /* 표시 밀도 3단계: 컴팩트 / 기본 / 무제한 */
-    html[data-density="compact"]{ --bar-h:.92rem; --bar-fs:.56rem; --bar-gap:.08rem; --head-pad:.2rem; --lunar-fs:.5rem; }
-    html[data-density="default"]{ --bar-h:1.16rem; --bar-fs:.68rem; --bar-gap:.12rem; --head-pad:.32rem; --lunar-fs:.56rem; }
-    html[data-density="unlimited"]{ --bar-h:1.36rem; --bar-fs:.76rem; --bar-gap:.16rem; --head-pad:.36rem; --lunar-fs:.6rem; }
+    /* 표시 밀도 3단계: 컴팩트 / 기본 / 무제한
+       v1.2 — 컴팩트·기본은 항상 6주 고정 + 균등 주 높이(--week-fixed-h)로 모든 달 크기가 똑같음 */
+    html[data-density="compact"]{ --bar-h:.92rem; --bar-fs:.5625rem; --bar-gap:.08rem; --head-pad:.2rem; --lunar-fs:.5rem; --cal-lanes:4; --week-fixed-h:calc(2.34rem + 4 * (var(--bar-h) + var(--bar-gap)) + 1px); }
+    html[data-density="default"]{ --bar-h:.98rem; --bar-fs:.59375rem; --bar-gap:.1rem; --head-pad:.32rem; --lunar-fs:.56rem; --cal-lanes:4; --week-fixed-h:calc(2.52rem + 4 * (var(--bar-h) + var(--bar-gap)) + 1px); }
+    html[data-density="unlimited"]{ --bar-h:1.36rem; --bar-fs:.625rem; --bar-gap:.16rem; --head-pad:.36rem; --lunar-fs:.6rem; --cal-lanes:0; --week-fixed-h:auto; }
 
     html{ font-size:16px; -webkit-text-size-adjust:100%; }
     html[data-font="sm"]{ font-size:14px; }
@@ -110,6 +111,10 @@
     }
     .week{ border-bottom:1px solid var(--border); }
     .week:last-child{ border-bottom:none; }
+    /* v1.2 기본/컴팩트: 6주 고정 · 모든 주 높이가 똑같아 월을 넘겨도 달력 크기가 흔들리지 않음 */
+    .cal-card.cal-fixed .week{ height:var(--week-fixed-h); overflow:hidden; }
+    .cal-card.cal-fixed .week-inner{ height:100%; }
+    .cal-card.cal-fixed .more-pill{ margin:0 .06rem 0; padding:0 .05rem; line-height:1.2; }
     .week-inner{ display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); position:relative; }
     .day-bg{ position:relative; border-right:1px solid var(--border); background:var(--surface); cursor:pointer; }
     .day-bg.c-last{ border-right:none; }
@@ -129,20 +134,21 @@
     .day-head.today .lunar{ color:var(--accent); font-weight:700; }
 
     /* 일정 바 — 일정 개수만큼 레인이 늘어나고 전혀 잘리지 않음 */
-    .ev{ position:relative; z-index:2; display:flex; align-items:center; gap:.18rem; justify-self:stretch; align-self:start; min-width:0; margin:0 .08rem var(--bar-gap) .08rem; padding:0 .28rem; min-height:var(--bar-h); height:var(--bar-h); border:none; border-radius:.36rem; background-image:linear-gradient(180deg,rgba(255,255,255,.14),rgba(0,0,0,.16)); color:#fff; font-size:var(--bar-fs); font-weight:700; line-height:1.3; overflow:hidden; cursor:pointer; text-align:left; letter-spacing:-.03em; text-shadow:0 1px 1px rgba(0,0,0,.24); }
+    .ev{ position:relative; z-index:2; display:flex; align-items:center; gap:1px; justify-self:stretch; align-self:start; min-width:0; margin:0 .08rem var(--bar-gap) .08rem; padding:0 2px; min-height:var(--bar-h); height:var(--bar-h); border:none; border-radius:.36rem; background-image:linear-gradient(180deg,rgba(255,255,255,.14),rgba(0,0,0,.16)); color:#fff; font-size:var(--bar-fs); font-weight:700; line-height:1.3; overflow:hidden; cursor:pointer; text-align:left; letter-spacing:-.35px; text-shadow:0 1px 1px rgba(0,0,0,.24); }
     .ev:active{ filter:brightness(.93); }
+    .ev{ -webkit-touch-callout:none; }
+    .ev.pressing{ filter:brightness(.86); transform:scale(.97); }
     .ev.cat-work{ background-color:var(--cat-work); }
     .ev.cat-personal{ background-color:var(--cat-personal); }
     .ev.cat-love{ background-color:var(--cat-love); }
     .ev.cat-friend{ background-color:var(--cat-friend); }
-    .ev.cont-l{ border-top-left-radius:0; border-bottom-left-radius:0; margin-left:0; padding-left:.2rem; }
-    .ev.cont-r{ border-top-right-radius:0; border-bottom-right-radius:0; margin-right:0; padding-right:.2rem; }
-    .ev-who{ flex:none; display:inline-flex; align-items:center; justify-content:center; width:1.02em; height:1.02em; border-radius:50%; background:rgba(255,255,255,.3); font-size:.86em; font-weight:800; line-height:1; }
+    .ev.cont-l{ border-top-left-radius:0; border-bottom-left-radius:0; margin-left:0; padding-left:2px; }
+    .ev.cont-r{ border-top-right-radius:0; border-bottom-right-radius:0; margin-right:0; padding-right:2px; }
+    .ev-who{ flex:none; display:inline-flex; align-items:center; justify-content:center; width:10px; height:10px; border-radius:50%; background:rgba(255,255,255,.3); font-size:7.5px; font-weight:800; line-height:1; letter-spacing:0; }
     .ev-title{ flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; line-height:inherit; }
     .ev-cam{ flex:none; font-size:.86em; line-height:1; opacity:.95; filter:drop-shadow(0 1px 1px rgba(0,0,0,.22)); }
     .ev-time{ display:none; opacity:.88; font-weight:600; font-variant-numeric:tabular-nums; }
     @media (min-width:640px){ .ev-time{ display:inline; } }
-    html[data-density="compact"] .ev-who{ display:none; }
     .ev.cont-l .ev-who, .ev.cont-r .ev-who{ display:none; }
     .more-pill{ position:relative; z-index:3; align-self:start; justify-self:stretch; margin:0 .06rem .12rem; padding:.1rem .05rem; border:none; border-radius:.3rem; background:transparent; color:var(--text-2); font-size:.6rem; font-weight:800; cursor:pointer; white-space:nowrap; }
     .more-pill:active{ background:var(--surface-2); }
@@ -278,6 +284,29 @@
     .photo-status .hint{ font-weight:700; }
     .photo-msg{ margin-top:.32rem; font-size:.66rem; font-weight:700; line-height:1.45; color:var(--text-2); background:var(--surface); border:1px solid var(--border); border-radius:.55rem; padding:.32rem .48rem; }
 
+    /* ---------- 일정 드래그 앤 드롭 (v1.2 롱프레스 → 고스트 바가 손을 따라 이동) ---------- */
+    .ev.ev-dragging{ opacity:.35; }
+    .ev-ghost{ position:fixed; z-index:200; pointer-events:none; display:flex; align-items:center; gap:.2rem; padding:0 .42rem; height:1.55rem; border-radius:.5rem; color:#fff; font-size:.74rem; font-weight:800; letter-spacing:-.03em; line-height:1.3; overflow:hidden; white-space:nowrap; background-image:linear-gradient(180deg,rgba(255,255,255,.14),rgba(0,0,0,.16)); text-shadow:0 1px 1px rgba(0,0,0,.24); transform:translate(-50%,-50%) scale(1.07); box-shadow:0 10px 24px rgba(10,12,24,.38), 0 0 0 2px rgba(255,255,255,.65); }
+    .ev-ghost.cat-work{ background-color:var(--cat-work); }
+    .ev-ghost.cat-personal{ background-color:var(--cat-personal); }
+    .ev-ghost.cat-love{ background-color:var(--cat-love); }
+    .ev-ghost.cat-friend{ background-color:var(--cat-friend); }
+    .day-bg.drop-target{ background:var(--accent-soft); box-shadow:inset 0 0 0 2px var(--accent); }
+    html[data-theme="dark"] .day-bg.drop-target{ background:#231f42; }
+    .ev-preview{ display:flex; align-items:stretch; gap:.55rem; padding:.68rem .72rem; border:1px solid var(--border); border-radius:.9rem; background:var(--surface-2); margin-bottom:.6rem; }
+    .ev-preview-strip{ flex:none; width:.34rem; border-radius:999px; background:var(--c,var(--accent)); }
+    .ev-preview-main{ flex:1; min-width:0; display:flex; flex-direction:column; gap:.16rem; }
+    .ev-preview-title{ font-size:.96rem; font-weight:800; letter-spacing:-.01em; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .ev-preview-meta{ font-size:.68rem; font-weight:700; color:var(--text-2); line-height:1.45; }
+    .ev-action-list{ display:flex; flex-direction:column; gap:.45rem; }
+    .ev-action-btn{ display:flex; align-items:center; gap:.6rem; width:100%; text-align:left; padding:.66rem .75rem; border-radius:.85rem; border:1px solid var(--border); background:var(--surface); color:var(--text); font-family:inherit; font-size:.86rem; font-weight:800; cursor:pointer; }
+    .ev-action-btn:active{ background:var(--surface-2); }
+    .ev-action-btn.primary{ background:var(--accent); border-color:var(--accent); color:#fff; box-shadow:0 4px 14px rgba(124,92,255,.3); }
+    .ev-action-ico{ flex:none; font-size:1.08rem; line-height:1; }
+    .ev-action-label{ flex:1; min-width:0; display:flex; flex-direction:column; gap:.12rem; }
+    .ev-action-sub{ font-size:.64rem; font-weight:600; color:var(--text-2); line-height:1.4; }
+    .ev-action-btn.primary .ev-action-sub{ color:rgba(255,255,255,.82); }
+
     /* ---------- 사진 라이트박스 ---------- */
     #lightbox{ position:fixed; inset:0; z-index:120; background:rgba(4,6,12,.95); display:none; align-items:center; justify-content:center; }
     #lightbox.open{ display:flex; }
@@ -328,9 +357,9 @@
 
     /* ---------- 넓은 화면(폴더블 펼침 · 태블릿) ---------- */
     @media (min-width:720px){
-      html[data-density="compact"]{ --bar-h:1.06rem; --bar-fs:.64rem; }
-      html[data-density="default"]{ --bar-h:1.34rem; --bar-fs:.76rem; }
-      html[data-density="unlimited"]{ --bar-h:1.56rem; --bar-fs:.84rem; }
+      html[data-density="compact"]{ --bar-h:1.06rem; --bar-fs:.6rem; }
+      html[data-density="default"]{ --bar-h:1.34rem; --bar-fs:.65rem; }
+      html[data-density="unlimited"]{ --bar-h:1.56rem; --bar-fs:.7rem; }
       .dnum{ font-size:1.02rem; }
       .cal-wrap{ padding:0 .9rem; }
       #appbar{ padding-top:max(.55rem, env(safe-area-inset-top)); }
@@ -360,7 +389,7 @@
    - 모든 데이터는 localStorage에 자동 저장, 설정 시 Firestore와 동기화
    ============================================================ */
 
-var APP_VERSION = '1.1.1';
+var APP_VERSION = '1.2.0';
 
 var STORE_KEYS = {
   events: 'cc_events_v1',
@@ -387,9 +416,9 @@ var AUTHORS_ORDER = ['sanghoon', 'jaehee', 'together'];
 
 /* 표시 밀도 3단계 — 타임트리(하루 3개 고정 컷)와의 핵심 차이 */
 var DENSITY = {
-  compact:   { label: '컴팩트', maxLanes: 3, desc: '하루 3개까지 · 한 화면에 최대한 빽빽하게 보여줘요.' },
-  default:   { label: '기본',   maxLanes: 6, desc: '하루 6개까지 자동 확장 · 넘치면 +N개 더로 알려줘요.' },
-  unlimited: { label: '무제한', maxLanes: 999, desc: '하루 일정을 전부 펼쳐요 · 한 개도 잘리지 않아요.' }
+  compact:   { label: '컴팩트', maxLanes: 4, desc: '얇은 막대 4줄까지 · 한 달을 한 화면에 빽빽하게 보여줘요.' },
+  default:   { label: '기본',   maxLanes: 4, desc: '하루 4줄까지 · 모든 달이 6주 고정 높이로 딱 맞춰져요. 넘치면 +N개 더로 알려줘요.' },
+  unlimited: { label: '무제한', maxLanes: 999, desc: '하루 일정을 전부 펼쳐요 · 한 개도 잘리지 않아요 (달력 높이는 자동 확장).' }
 };
 
 /* ============================================================
@@ -709,7 +738,7 @@ function seedDdays() {
    상태 · 저장
    ============================================================ */
 function defaultPrefs() {
-  return { density: 'default', font: 'md', theme: 'auto', cat: 'all', author: 'all' };
+  return { density: 'default', font: 'md', theme: 'auto', cat: 'all', author: 'all', showAuthor: true };
 }
 
 var state = {
@@ -830,6 +859,7 @@ function loadState() {
     if (pr.theme === 'light' || pr.theme === 'dark' || pr.theme === 'auto') prefs.theme = pr.theme;
     if (pr.cat === 'all' || CATS[pr.cat]) prefs.cat = pr.cat;
     if (pr.author === 'all' || AUTHORS[pr.author]) prefs.author = pr.author;
+    if (typeof pr.showAuthor === 'boolean') prefs.showAuthor = pr.showAuthor;
   }
   state.prefs = prefs;
 }
@@ -942,12 +972,27 @@ function monthWeeks(y, m) {
   return weeks;
 }
 
+/* v1.2 — 기본/컴팩트는 몇 주가 있든 항상 6주(42일)로 맞춰 달력 높이를 고정 */
+function calendarWeeks(y, m) {
+  var weeks = monthWeeks(y, m);
+  if (state.prefs.density !== 'unlimited') {
+    while (weeks.length < 6) {
+      var lastISO = weeks[weeks.length - 1][6];
+      var next = [];
+      for (var d = 1; d <= 7; d++) next.push(addDays(lastISO, d));
+      weeks.push(next);
+    }
+  }
+  return weeks;
+}
+
 /*
  * 한 주(7일) 안의 일정들을 '레인(가로줄)'에 배치.
  * - 여러 날 일정은 주 안에서 가로로 이어 붙는 바(span)로, 주 경계를 넘으면 contL/contR 표시
  * - 레인 수 제한(maxLanes)을 넘는 일정은 perDay hidden 카운트로 집계해 '+N개 더'로 보여줌
+ * - reserveLastLane(고정 높이 모드): 넘치는 주는 마지막 레인을 '+N개 더' 자리로 비워 둠
  */
-function layoutWeek(week, events, maxLanes, filterFn) {
+function layoutWeek(week, events, maxLanes, filterFn, reserveLastLane) {
   var ws = week[0], we = week[6];
   var list = [];
   for (var i = 0; i < events.length; i++) {
@@ -985,12 +1030,13 @@ function layoutWeek(week, events, maxLanes, filterFn) {
   }
 
   var totalLanes = laneEnds.length;
-  var vis = Math.min(totalLanes, maxLanes);
+  var overflow = totalLanes > maxLanes;
+  var vis = (overflow && reserveLastLane) ? Math.max(0, maxLanes - 1) : Math.min(totalLanes, maxLanes);
   var bars = [];
   var hidden = [0, 0, 0, 0, 0, 0, 0];
   for (var p = 0; p < placed.length; p++) {
     var it = placed[p];
-    if (it.lane >= maxLanes) {
+    if (it.lane >= vis) {
       for (var c = it.c1; c <= it.c2; c++) hidden[c]++;
     } else {
       bars.push({
@@ -1001,7 +1047,7 @@ function layoutWeek(week, events, maxLanes, filterFn) {
   }
   var extra = false;
   for (var h = 0; h < 7; h++) if (hidden[h] > 0) extra = true;
-  return { bars: bars, lanes: vis, hidden: hidden, extra: extra };
+  return { bars: bars, lanes: vis, hidden: hidden, extra: extra, totalLanes: totalLanes };
 }
 
 /* ============================================================
@@ -1127,21 +1173,28 @@ function htmlEventBar(bar) {
   var time = '';
   if (!e.allDay && e.startTime && state.prefs.density !== 'compact') time = e.startTime + ' ';
   var who = AUTHORS[e.author] ? AUTHORS[e.author].short : '';
+  var showWho = !!state.prefs.showAuthor;
   var photoCount = (e.photos && e.photos.length) ? e.photos.length : 0;
   var cam = photoCount ? '<span class="ev-cam" aria-hidden="true">📷</span>' : '';
   var tip = e.title + ' · ' + CATS[e.category].label + ' · ' + (AUTHORS[e.author] ? AUTHORS[e.author].label : '') + ' · ' + evTimeText(e) + (photoCount ? ' · 사진 ' + photoCount + '장' : '');
   return '<button type="button" class="' + cl.join(' ') + '" style="grid-column:' + (bar.c1 + 1) + ' / span ' + (bar.c2 - bar.c1 + 1) + ';grid-row:' + (bar.lane + 2) + '" data-action="open-event" data-id="' + esc(e.id) + '" title="' + esc(tip) + '">'
-    + '<span class="ev-who" aria-hidden="true">' + who + '</span>'
+    + (showWho ? '<span class="ev-who" aria-hidden="true">' + who + '</span>' : '')
     + cam
     + '<span class="ev-title">' + (time ? '<span class="ev-time">' + esc(time) + '</span>' : '') + esc(e.title) + '</span>'
     + '</button>';
 }
 
-function htmlWeek(week, month, today, maxLanes) {
-  var lay = layoutWeek(week, state.events, maxLanes, passesFilter);
-  var rows = 'auto';
-  if (lay.lanes > 0) rows += ' repeat(' + lay.lanes + ', auto)';
-  if (lay.extra) rows += ' auto';
+function htmlWeek(week, month, today, maxLanes, fixed) {
+  var lay = layoutWeek(week, state.events, maxLanes, passesFilter, !!fixed);
+  var rows;
+  if (fixed) {
+    /* 고정 높이 모드: 머리글 + N개 레인(1fr) — 모든 주가 같은 높이로 채워짐 */
+    rows = 'auto repeat(' + maxLanes + ', minmax(0, 1fr))';
+  } else {
+    rows = 'auto';
+    if (lay.lanes > 0) rows += ' repeat(' + lay.lanes + ', auto)';
+    if (lay.extra) rows += ' auto';
+  }
   var html = '<div class="week"><div class="week-inner" style="grid-template-rows:' + rows + '">';
   var i;
   /* 날짜 칸 배경 (클릭하면 그 날 상세 시트) */
@@ -1169,7 +1222,7 @@ function htmlWeek(week, month, today, maxLanes) {
   for (i = 0; i < lay.bars.length; i++) html += htmlEventBar(lay.bars[i]);
   /* +N개 더 */
   if (lay.extra) {
-    var erow = lay.lanes + 2;
+    var erow = fixed ? (maxLanes + 1) : (lay.lanes + 2);
     for (i = 0; i < 7; i++) {
       if (lay.hidden[i] > 0) {
         html += '<button type="button" class="more-pill" data-action="open-day" data-date="' + week[i] + '" style="grid-column:' + (i + 1) + ';grid-row:' + erow + '">+' + lay.hidden[i] + '개 더</button>';
@@ -1182,19 +1235,21 @@ function htmlWeek(week, month, today, maxLanes) {
 
 function htmlCalendarView(today) {
   var y = state.cursor.y, m = state.cursor.m;
-  var weeks = monthWeeks(y, m);
+  var fixed = state.prefs.density !== 'unlimited';
+  var weeks = calendarWeeks(y, m);
   var maxLanes = DENSITY[state.prefs.density].maxLanes;
   var animCls = calAnim ? ' cal-anim-' + calAnim : '';
   calAnim = '';
   var weeksHtml = '';
-  for (var i = 0; i < weeks.length; i++) weeksHtml += htmlWeek(weeks[i], m, today, maxLanes);
-  var first = weeks[0][0], last = weeks[weeks.length - 1][6];
+  for (var i = 0; i < weeks.length; i++) weeksHtml += htmlWeek(weeks[i], m, today, maxLanes, fixed);
+  var monthFirst = y + '-' + pad2(m) + '-01';
+  var monthLast = toISO(new Date(y, m, 0));
   var visibleCount = 0;
   for (var j = 0; j < state.events.length; j++) {
     var e = state.events[j];
-    if (passesFilter(e) && e.end >= first && e.start <= last) visibleCount++;
+    if (passesFilter(e) && e.end >= monthFirst && e.start <= monthLast) visibleCount++;
   }
-  var h = '<div class="cal-wrap"><div class="cal-card' + animCls + '">' + weeksHtml + '</div>';
+  var h = '<div class="cal-wrap"><div class="cal-card' + (fixed ? ' cal-fixed' : '') + animCls + '">' + weeksHtml + '</div>';
   if (visibleCount === 0) {
     h += '<div class="cal-hint"><span class="hint-dot">i</span><span>이 달에는 보여 줄 일정이 없어요. <b>+</b> 버튼으로 일정을 추가하거나, 설정 → 데이터에서 샘플을 다시 채워 보세요.</span></div>';
   } else if (state.prefs.cat !== 'all' || state.prefs.author !== 'all') {
@@ -1337,7 +1392,13 @@ function htmlSettings() {
 
   h += '<div class="set-card"><h2 class="set-title">하루 일정 표시 밀도</h2>'
     + segHtml('set-density', [['compact', '컴팩트'], ['default', '기본'], ['unlimited', '무제한']], p.density)
-    + '<p class="set-desc">' + esc(DENSITY[p.density].desc) + '<br>타임트리처럼 잘리지 않고, 일정이 많은 날은 칸이 그만큼 길어져요.</p></div>';
+    + '<p class="set-desc">' + esc(DENSITY[p.density].desc) + '<br>'
+    + (p.density === 'unlimited' ? '일정이 많은 날은 칸이 그만큼 길어져요.' : '모든 달이 6주 고정 · 주 높이가 똑같아서 월을 넘겨도 달력 크기가 흔들리지 않아요.')
+    + '</p></div>';
+
+  h += '<div class="set-card"><h2 class="set-title">달력 바에 작성자(훈/재) 표시</h2>'
+    + segHtml('set-show-author', [['off', '숨김'], ['on', '표시']], p.showAuthor ? 'on' : 'off')
+    + '<p class="set-desc">' + (p.showAuthor ? '작은 배지(훈/재/♥)로 일정 바 앞에 보여줘요. 끄면 제목이 더 길게 보여요.' : '숨김 — 좁은 칸에서도 일정 제목이 더 길게 보여요. 상세 시트·리스트에서는 항상 보여요.') + '</p></div>';
 
   h += '<div class="set-card"><h2 class="set-title">글자 크기</h2>'
     + segHtml('set-font', [['sm', '작게'], ['md', '보통'], ['lg', '크게']], p.font) + '</div>';
@@ -1378,7 +1439,10 @@ function htmlSettings() {
     + '</ol><p>방 코드를 아는 사람만 이 방 데이터를 읽고 쓸 수 있어요. 자세한 설명과 주의사항은 README.md에 있어요.</p></details>'
     + '</div>';
 
-  h += '<div class="set-card"><h2 class="set-title">정보</h2><p class="set-desc" style="margin-top:0">커플 달력 v' + APP_VERSION + ' · 광고 없음<br>일정은 이 기기와 (연결 시) 내 Firebase에만 저장돼요.</p></div>';
+  var hasWidgetHook = (typeof window !== 'undefined' && window.AndroidWidget && typeof window.AndroidWidget.openSettings === 'function');
+  h += '<div class="set-card"><h2 class="set-title">정보</h2><p class="set-desc" style="margin-top:0">커플 달력 v' + APP_VERSION + ' · 광고 없음<br>일정은 이 기기와 (연결 시) 내 Firebase에만 저장돼요.</p>'
+    + (hasWidgetHook ? '<div class="btn-row" style="margin-top:.6rem"><button type="button" class="btn sm block" data-action="open-widget-settings">🧩 위젯 설정 열기</button></div>' : '')
+    + '</div>';
   h += '</div>';
   return h;
 }
@@ -1429,6 +1493,180 @@ function htmlDaySheet(iso) {
   }
   h += '<div class="sheet-actions"><button type="button" class="btn primary block" data-action="add-event-on" data-date="' + iso + '">+ 이 날 일정 추가</button></div>';
   return h;
+}
+
+/* ============================================================
+   v1.2 일정 꾹 누르기(롱프레스) → 드래그 앤 드롭으로 이동/복사
+   - .ev 위에서 350ms 이상 누르고 있으면 고스트 바가 손가락을 따라 이동
+   - 10px 이상 먼저 움직이면(스와이프 · 세로 스크롤) 롱프레스 취소
+   - 드래그 중에는 preventDefault()로 스크롤 · 월 스와이프를 잠시 막음
+   - 다른 날짜 칸에 놓으면 확인 시트(이동/복사), 원래 시작일이면 조용히 복구
+   ============================================================ */
+var LONG_PRESS_MS = 350;
+var LONG_PRESS_MOVE_PX = 10;
+var DRAG_GHOST_GUARD_MS = 350;
+var longPressState = null; /* { id, x0, y0, el, timer } */
+var dragState = null; /* { id, el, ghost, targetISO } */
+var dragGuardUntil = 0;
+
+function htmlDropSheet(id, targetISO) {
+  var e = findEvent(id);
+  if (!e) return '';
+  var span = diffDays(e.start, e.end);
+  if (span < 0) span = 0;
+  var newEnd = addDays(targetISO, span);
+  var c = CATS[e.category].color;
+  var title = esc(e.title);
+  var oldRange = e.start === e.end ? e.start : (e.start + ' ~ ' + e.end);
+  var newRange = targetISO === newEnd ? targetISO : (targetISO + ' ~ ' + newEnd);
+  var daysTxt = (span + 1) + '일';
+  var timeTxt = e.allDay ? '종일' : ((e.startTime || '') + (e.endTime ? ' – ' + e.endTime : ''));
+  var meta = '원래 ' + oldRange + ' (' + daysTxt + ') → 놓은 날 ' + newRange + ' (' + daysTxt + (span > 0 ? ' 유지' : '') + ') · '
+    + timeTxt + ' · ' + CATS[e.category].label + ' · ' + (AUTHORS[e.author] ? AUTHORS[e.author].label : '');
+  var h = '<div class="sheet-grab"></div>'
+    + '<div class="sheet-head"><div><div class="sheet-title">놓은 날짜로 옮길까요?</div>'
+    + '<div class="sheet-sub ev-drop-arrow">' + title + ' → ' + esc(targetISO) + '</div></div>'
+    + '<button type="button" class="icon-btn" data-action="sheet-close" aria-label="닫기">' + ICONS.close + '</button></div>'
+    + '<div class="ev-preview" style="--c:' + c + '"><span class="ev-preview-strip"></span>'
+    + '<span class="ev-preview-main"><span class="ev-preview-title">' + title + '</span>'
+    + '<span class="ev-preview-meta">' + esc(meta) + '</span></span></div>'
+    + '<div class="ev-action-list">'
+    + '<button type="button" class="ev-action-btn primary" data-action="drop-move" data-id="' + esc(e.id) + '" data-date="' + esc(targetISO) + '"><span class="ev-action-ico">📅</span><span class="ev-action-label">여기로 이동<span class="ev-action-sub">기간(' + daysTxt + ')·시간·색상·메모·사진까지 그대로 옮겨요</span></span></button>'
+    + '<button type="button" class="ev-action-btn" data-action="drop-copy" data-id="' + esc(e.id) + '" data-date="' + esc(targetISO) + '"><span class="ev-action-ico">📋</span><span class="ev-action-label">여기에 복사<span class="ev-action-sub">원본은 그대로 두고 새 일정으로 만들어요</span></span></button>'
+    + '</div>'
+    + '<div class="sheet-actions"><button type="button" class="btn block" data-action="sheet-close">취소</button></div>';
+  return h;
+}
+
+function openDropSheet(id, targetISO) {
+  if (!findEvent(id) || !isValidISO(targetISO)) return;
+  sheetCtx = { type: 'drop', id: id, date: targetISO };
+  openSheetHtml(htmlDropSheet(id, targetISO));
+}
+
+function completeDrop(mode, id, targetISO) {
+  var e = findEvent(id);
+  if (!e || !isValidISO(targetISO)) { closeSheet(); return; }
+  var span = diffDays(e.start, e.end);
+  if (span < 0) span = 0;
+  var newEnd = addDays(targetISO, span);
+  closeSheet();
+  if (mode === 'move') {
+    if (targetISO === e.start) { toast('이미 그 날짜에 있어요'); return; }
+    e.start = targetISO; e.end = newEnd;
+    saveEvents();
+    syncUpsert(remoteEventDoc(e));
+    render();
+    toast('📅 이동했어요 · ' + fmtRange(e));
+  } else {
+    var copy = normalizeEvent({
+      title: e.title, start: targetISO, end: newEnd, allDay: e.allDay,
+      startTime: e.startTime, endTime: e.endTime, category: e.category, author: e.author,
+      memo: e.memo, place: e.place, food: e.food, review: e.review, photos: e.photos
+    });
+    if (!copy) return;
+    state.events.push(copy);
+    saveEvents();
+    syncUpsert(remoteEventDoc(copy));
+    render();
+    toast('📋 복사했어요 · ' + fmtRange(copy));
+  }
+}
+
+function dateFromPoint(x, y) {
+  var cells = document.querySelectorAll('.cal-wrap .day-bg[data-date]');
+  for (var i = 0; i < cells.length; i++) {
+    var r = cells[i].getBoundingClientRect();
+    if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) return cells[i].getAttribute('data-date');
+  }
+  return '';
+}
+
+function cancelLongPress() {
+  if (longPressState) {
+    if (longPressState.timer) clearTimeout(longPressState.timer);
+    if (longPressState.el && longPressState.el.classList) longPressState.el.classList.remove('pressing');
+    longPressState = null;
+  }
+}
+
+function clearDropHighlight() {
+  var els = document.querySelectorAll('.day-bg.drop-target');
+  for (var i = 0; i < els.length; i++) els[i].classList.remove('drop-target');
+}
+
+function removeGhost() {
+  if (dragState && dragState.ghost && dragState.ghost.parentNode) {
+    dragState.ghost.parentNode.removeChild(dragState.ghost);
+  }
+}
+
+function makeGhost(ev, el) {
+  var ghost = document.createElement('div');
+  ghost.className = 'ev-ghost cat-' + ev.category;
+  ghost.setAttribute('aria-hidden', 'true');
+  var who = AUTHORS[ev.author] ? AUTHORS[ev.author].short : '';
+  var photoCount = (ev.photos && ev.photos.length) ? ev.photos.length : 0;
+  var rect = el.getBoundingClientRect();
+  ghost.style.width = Math.max(92, Math.min(rect.width, window.innerWidth - 28)) + 'px';
+  ghost.innerHTML = (state.prefs.showAuthor ? '<span class="ev-who">' + who + '</span>' : '')
+    + (photoCount ? '<span class="ev-cam">📷</span>' : '')
+    + '<span class="ev-title">' + esc(ev.title) + '</span>';
+  document.body.appendChild(ghost);
+  return ghost;
+}
+
+function moveGhostTo(x, y) {
+  if (!dragState || !dragState.ghost) return;
+  dragState.ghost.style.left = x + 'px';
+  dragState.ghost.style.top = (y - 30) + 'px';
+}
+
+function updateDropTarget(x, y) {
+  if (!dragState) return;
+  var iso = dateFromPoint(x, y);
+  if (iso === dragState.targetISO) return;
+  clearDropHighlight();
+  dragState.targetISO = iso;
+  if (iso) {
+    var cell = document.querySelector('.cal-wrap .day-bg[data-date="' + iso + '"]');
+    if (cell) cell.classList.add('drop-target');
+  }
+}
+
+function startDrag(id, x, y) {
+  var ev = findEvent(id);
+  if (!ev) return;
+  var el = document.querySelector('.cal-wrap .ev[data-id="' + id + '"]');
+  if (!el) return;
+  try { if (navigator.vibrate) navigator.vibrate(25); } catch (err) {}
+  /* 여러 주에 걸친 연속 일정은 달력에 그려진 모든 바를 흐리게 */
+  var bars = document.querySelectorAll('.cal-wrap .ev[data-id="' + id + '"]');
+  for (var i = 0; i < bars.length; i++) bars[i].classList.add('ev-dragging');
+  var ghost = makeGhost(ev, el);
+  dragState = { id: id, el: el, ghost: ghost, targetISO: '' };
+  moveGhostTo(x, y);
+  updateDropTarget(x, y);
+}
+
+function finishDrag(dropISO, cancelled) {
+  if (!dragState) return;
+  var st = dragState;
+  removeGhost();
+  dragState = null;
+  clearDropHighlight();
+  var bars = document.querySelectorAll('.cal-wrap .ev.ev-dragging');
+  for (var i = 0; i < bars.length; i++) bars[i].classList.remove('ev-dragging');
+  /* 드롭 직후 350ms 동안의 유령 click 무시 (날짜/편집 시트가 같이 열리지 않도록) */
+  dragGuardUntil = Date.now() + DRAG_GHOST_GUARD_MS;
+  if (cancelled) return;
+  var ev = findEvent(st.id);
+  if (!ev) return;
+  if (!dropISO || dropISO === ev.start) {
+    /* 원래 시작일 · 달력 밖에 놓음 → 조용히 원상복구 */
+    return;
+  }
+  openDropSheet(st.id, dropISO);
 }
 
 function photoStatusText(st) {
@@ -1694,6 +1932,39 @@ function render() {
   renderView();
   renderTabbar();
   renderFab();
+  if (state.view === 'calendar') fitCalendarBarTitles();
+}
+
+/* v1.2 — 좁은 1칸 일정 바에서도 제목이 말줄임표 없이 끝까지 보이도록
+    넘칠 때만 글자 크기를 살짝 줄여 맞춤(최소 5.8px) */
+function titleTextWidth(el) {
+  var r = document.createRange();
+  r.selectNodeContents(el);
+  var w = r.getBoundingClientRect().width;
+  if (r.detach) r.detach();
+  return w;
+}
+function fitCalendarBarTitles() {
+  var titles = document.querySelectorAll('.cal-wrap .ev .ev-title');
+  if (!titles.length) return;
+  var density = state.prefs.density;
+  var floor = density === 'compact' ? 5.2 : (density === 'unlimited' ? 6.0 : 5.6);
+  for (var i = 0; i < titles.length; i++) {
+    var t = titles[i];
+    t.style.fontSize = '';
+    var cw = t.getBoundingClientRect().width;
+    if (cw <= 2) continue;
+    var fs = parseFloat(getComputedStyle(t).fontSize) || 10;
+    var w = titleTextWidth(t);
+    /* 둥근 정수 scrollWidth는 0.5px 미만 넘침을 놓칠 수 있어 실제 글자 폭으로 판단 */
+    for (var k = 0; k < 6 && w > cw - 0.4 && fs > floor; k++) {
+      var next = Math.floor(fs * ((cw - 0.6) / w) * 10) / 10;
+      if (next >= fs) next = fs - 0.1;
+      fs = Math.max(floor, next);
+      t.style.fontSize = fs + 'px';
+      w = titleTextWidth(t);
+    }
+  }
 }
 
 function renderView() {
@@ -2474,18 +2745,54 @@ function isSwipeBlocked(t) {
 }
 
 function onSwipeStart(ev) {
+  cancelLongPress();
+  if (dragState) finishDrag('', true);
   swipeState = null;
   if (state.view !== 'calendar') return;
   if (!ev.touches || ev.touches.length !== 1) return;
   if (isSwipeBlocked(ev.target)) return;
   var t = ev.touches[0];
   swipeState = { x0: t.clientX, y0: t.clientY, locked: '' };
+  /* v1.2: 일정 바를 350ms 이상 누르고 있으면 드래그 앤 드롭 시작 */
+  var evEl = (ev.target && ev.target.closest) ? ev.target.closest('.cal-wrap .ev') : null;
+  if (evEl) {
+    var id = evEl.getAttribute('data-id');
+    if (id) {
+      longPressState = {
+        id: id, x0: t.clientX, y0: t.clientY, el: evEl,
+        timer: setTimeout(function () {
+          if (!longPressState) return;
+          var st = longPressState;
+          longPressState = null;
+          if (st.el && st.el.classList) st.el.classList.remove('pressing');
+          if (!swipeState || state.view !== 'calendar') return;
+          if (document.querySelector('#sheet.open, #overlay.open, #lightbox.open')) return;
+          startDrag(st.id, st.x0, st.y0);
+        }, LONG_PRESS_MS)
+      };
+      evEl.classList.add('pressing');
+    }
+  }
 }
 
 function onSwipeMove(ev) {
+  if (dragState) {
+    /* 드래그 중: 페이지 스크롤 · 월 스와이프를 막고 고스트/타깃을 갱신 */
+    if (ev.cancelable) ev.preventDefault();
+    var dt = (ev.touches && ev.touches[0]) ? ev.touches[0] : null;
+    if (dt) {
+      moveGhostTo(dt.clientX, dt.clientY);
+      updateDropTarget(dt.clientX, dt.clientY);
+    }
+    return;
+  }
   if (!swipeState) return;
-  if (!ev.touches || ev.touches.length !== 1) { swipeState = null; return; }
+  if (!ev.touches || ev.touches.length !== 1) { swipeState = null; cancelLongPress(); return; }
   var t = ev.touches[0];
+  if (longPressState) {
+    var ldx = t.clientX - longPressState.x0, ldy = t.clientY - longPressState.y0;
+    if (Math.abs(ldx) > LONG_PRESS_MOVE_PX || Math.abs(ldy) > LONG_PRESS_MOVE_PX) cancelLongPress();
+  }
   if (swipeState.locked) return;
   var dx = t.clientX - swipeState.x0;
   var dy = t.clientY - swipeState.y0;
@@ -2496,6 +2803,18 @@ function onSwipeMove(ev) {
 }
 
 function onSwipeEnd(ev) {
+  cancelLongPress();
+  if (dragState) {
+    var endT = (ev.changedTouches && ev.changedTouches[0]) ? ev.changedTouches[0] : null;
+    var dropISO = dragState.targetISO || '';
+    if (endT) {
+      var hit = dateFromPoint(endT.clientX, endT.clientY);
+      if (hit) dropISO = hit;
+    }
+    swipeState = null;
+    finishDrag(dropISO, false);
+    return;
+  }
   if (!swipeState) return;
   var st = swipeState;
   swipeState = null;
@@ -2512,6 +2831,8 @@ function onSwipeEnd(ev) {
 }
 
 function onSwipeCancel() {
+  cancelLongPress();
+  if (dragState) { swipeState = null; finishDrag('', true); return; }
   swipeState = null;
 }
 
@@ -2525,6 +2846,8 @@ function goToday() {
 
 function switchTab(tab) {
   if (!tab) return;
+  cancelLongPress();
+  if (dragState) finishDrag('', true);
   state.view = tab;
   closeSheet();
   var view = document.getElementById('view');
@@ -2540,6 +2863,8 @@ function toggleTheme() {
 }
 
 function onClick(ev) {
+  /* 롱프레스 드래그 직후의 유령 click은 무시 (날짜 상세 · 편집 시트가 겹쳐 열리지 않도록) */
+  if (Date.now() < dragGuardUntil) return;
   var t = ev.target;
   if (!t || !t.closest) return;
   if (t.id === 'lightbox') { closeLightbox(); return; }
@@ -2614,6 +2939,10 @@ function onClick(ev) {
       state.prefs.density = el.getAttribute('data-value');
       savePrefs(); applyPrefs(); render();
       break;
+    case 'set-show-author':
+      state.prefs.showAuthor = el.getAttribute('data-value') === 'on';
+      savePrefs(); render();
+      break;
     case 'set-font':
       state.prefs.font = el.getAttribute('data-value');
       savePrefs(); applyPrefs(); render();
@@ -2635,6 +2964,13 @@ function onClick(ev) {
       render();
       break;
     case 'ics-confirm': confirmIcsImport(); break;
+    case 'drop-move': completeDrop('move', el.getAttribute('data-id'), el.getAttribute('data-date')); break;
+    case 'drop-copy': completeDrop('copy', el.getAttribute('data-id'), el.getAttribute('data-date')); break;
+    case 'open-widget-settings':
+      try {
+        if (window.AndroidWidget && typeof window.AndroidWidget.openSettings === 'function') window.AndroidWidget.openSettings();
+      } catch (e) { toast('위젯 설정을 열지 못했어요'); }
+      break;
   }
 }
 
@@ -2680,13 +3016,17 @@ function bindEvents() {
   var viewEl = document.getElementById('view');
   if (viewEl && viewEl.addEventListener) {
     viewEl.addEventListener('touchstart', onSwipeStart, { passive: true });
-    viewEl.addEventListener('touchmove', onSwipeMove, { passive: true });
+    /* 드래그 중 preventDefault()로 스크롤 · 월 스와이프를 막아야 해서 touchmove는 passive:false */
+    viewEl.addEventListener('touchmove', onSwipeMove, { passive: false });
     viewEl.addEventListener('touchend', onSwipeEnd, { passive: true });
     viewEl.addEventListener('touchcancel', onSwipeCancel, { passive: true });
   }
+  /* 드래그 잔여 상태 정리 */
   document.addEventListener('keydown', function (ev) {
     if (ev.key === 'Escape') {
       if (lightboxState) closeLightbox();
+      else if (dragState) finishDrag('', true);
+      else if (longPressState) cancelLongPress();
       else closeSheet();
     } else if (lightboxState && ev.key === 'ArrowLeft') {
       stepLightbox(-1);
@@ -2734,7 +3074,11 @@ window.__CC__ = {
   state: state,
   lunarOf: lunarOf,
   monthWeeks: monthWeeks,
+  calendarWeeks: calendarWeeks,
   layoutWeek: layoutWeek,
+  htmlDropSheet: htmlDropSheet,
+  LONG_PRESS_MS: LONG_PRESS_MS,
+  LONG_PRESS_MOVE_PX: LONG_PRESS_MOVE_PX,
   ddayInfo: ddayInfo,
   parseICS: parseICS,
   guessCategory: guessCategory,

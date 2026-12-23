@@ -185,3 +185,13 @@ python3 -m venv .venv && .venv/bin/pip install timetree-exporter
 - 타임트리 웹 → 이 앱 직행 가져오기 (방법 B 자동화)
 - ICS 내보내기(구글/애플 캘린더로 내보내기) 및 알림(웹 푸시)
 - 사진 메모, 위젯, 월간 요약 통계
+
+## 📱 안드로이드 위젯 APK (`android/`)
+
+커플 달력을 WebView로 감싸고, 홈 화면에 **네이티브 월간 달력 위젯**을 제공하는 안드로이드 앱입니다.
+
+- **빌드**: GitHub Actions `Build Android APK` 워크플로(`workflow_dispatch` 또는 `android/**` 변경 시) → Artifact `couple-calendar-widget-apk` 및 Release [`apk-latest`](https://github.com/Eastmary-creator/couple-calendar/releases/download/apk-latest/couple-calendar-widget.apk)
+- **설치**: 폰에서 APK 다운로드 → 설치 허용 → 홈 화면 길게 눌러 위젯 → `커플 달력 위젯` 추가(기본 4x4, 리사이즈 가능)
+- **위젯 기능**: 하루 여러 줄 일정, 여러 날 연속 가로 바, 4색 규칙(회사 딥스카이블루 / 개인 소프트바이올렛 / 연인 프렌치로즈 / 지인 에메랄드그린), 오늘 날짜 원형 강조, `‹` `›` 월 이동, 제목 탭=오늘, `↻` 새로고침, `+` 일정 추가(앱), `⋮` 위젯 설정, 본문 탭=앱 열기
+- **설정(기기에만 저장)**: 위젯 `⋮` 또는 앱 상단 `위젯 설정`에서 `firebaseConfig` JSON과 커플 방 코드를 입력. 웹 앱 `설정 → 실시간 동기화`에서 연결해도 위젯에 자동 반영됩니다. Firebase 설정·방 코드는 저장소나 APK에 포함되지 않습니다.
+- **권한**: `INTERNET`, `ACCESS_NETWORK_STATE`만 사용. Firestore는 읽기 전용 REST(사진 필드 제외)로 동기화합니다.

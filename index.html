@@ -238,6 +238,15 @@
     html[data-theme="dark"] .dev-body .input{ background:var(--surface); }
     html[data-theme="dark"] .dev-body .sync-status{ background:var(--surface); }
     @media (prefers-reduced-motion: reduce){ .dev-chev{ transition:none; } .dev-panel.dev-flash{ animation:none; } }
+    /* v1.2.7 — 설정 맨 하단 개발자 크레딧 푸터 (카드 없이 은은하게 · 라이트/다크 공통) */
+    .set-credit{ display:flex; flex-direction:column; align-items:center; gap:.16rem; padding:1.1rem .5rem .3rem; text-align:center; }
+    .set-credit::before{ content:""; width:2rem; height:1px; border-radius:999px; background:var(--border-strong); opacity:.7; margin-bottom:.5rem; }
+    .set-credit-dev{ display:inline-flex; align-items:baseline; justify-content:center; gap:.4rem; line-height:1.25; }
+    .set-credit-label{ font-size:.58rem; font-weight:800; letter-spacing:.13em; color:var(--text-3); }
+    .set-credit-name{ font-size:.78rem; font-weight:700; letter-spacing:.01em; color:var(--text-2); }
+    .set-credit-updated{ font-size:.6rem; font-weight:600; letter-spacing:.01em; color:var(--text-3); font-variant-numeric:tabular-nums; }
+    html[data-theme="dark"] .set-credit::before{ opacity:.55; }
+    html[data-theme="dark"] .set-credit-name{ color:var(--text-2); }
     .seg{ display:flex; background:var(--surface-2); border-radius:.75rem; padding:.2rem; gap:.2rem; }
     .seg button{ flex:1; padding:.5rem .2rem; border:none; background:transparent; border-radius:.6rem; font-size:.76rem; font-weight:700; color:var(--text-2); cursor:pointer; }
     .seg button.active{ background:var(--surface); color:var(--text); box-shadow:0 2px 6px rgba(0,0,0,.1); }
@@ -436,7 +445,8 @@
    - 모든 데이터는 localStorage에 자동 저장, 설정 시 Firestore와 동기화
    ============================================================ */
 
-var APP_VERSION = '1.2.6';
+var APP_VERSION = '1.2.7';
+var APP_UPDATED_AT = '2026.12.23 16:18'; /* v1.2.7 — 설정 하단 크레딧 '최근 업데이트' 표시 (KST) */
 
 var STORE_KEYS = {
   events: 'cc_events_v1',
@@ -1547,6 +1557,13 @@ function htmlSettings() {
     + '</div>'
     + '</div>'
     + '</details>';
+
+  /* v1.2.7 — 설정 맨 하단 개발자 크레딧 푸터 (devPanel 바로 아래 · 카드 박스 없음) */
+  h += '<footer class="set-credit" aria-label="개발자 정보">'
+    + '<div class="set-credit-dev"><span class="set-credit-label">Developer</span><span class="set-credit-name">Lee Sanghoon</span></div>'
+    + '<div class="set-credit-updated">최근 업데이트 ' + esc(APP_UPDATED_AT) + '</div>'
+    + '</footer>';
+
   h += '</div>';
   return h;
 }

@@ -404,7 +404,7 @@
    - 모든 데이터는 localStorage에 자동 저장, 설정 시 Firestore와 동기화
    ============================================================ */
 
-var APP_VERSION = '1.2.3';
+var APP_VERSION = '1.2.4';
 
 var STORE_KEYS = {
   events: 'cc_events_v1',
@@ -3548,6 +3548,34 @@ window.__ccSetMyAuthor = function (v) {
     if (state.view === 'settings') render();
   }
   return v;
+};
+
+/* v1.2.4 — Android 뒤로가기 처리 훅.
+   true  = 웹이 처리함 (라이트박스 / 열린 시트·스와이프 카드 / 다른 탭 → 달력 탭)
+   false = 이미 달력 메인 루트 (네이티브는 앱을 끝내지 않고 무시) */
+window.__ccHandleBack = function () {
+  try {
+    var lb = document.getElementById('lightbox');
+    if (lightboxState || (lb && lb.classList.contains('open'))) {
+      closeLightbox();
+      return true;
+    }
+    if (dragState) { finishDrag('', true); return true; }
+    var sheet = document.getElementById('sheet');
+    var overlay = document.getElementById('overlay');
+    if ((sheet && sheet.classList.contains('open')) || (overlay && overlay.classList.contains('open'))) {
+      if (openDaySwipeWrap) { closeDaySwipe(openDaySwipeWrap, true); return true; }
+      closeSheet();
+      return true;
+    }
+    if (state.view !== 'calendar') {
+      switchTab('calendar');
+      return true;
+    }
+    return false;
+  } catch (e) {
+    return false;
+  }
 };
 </script>
 </body>

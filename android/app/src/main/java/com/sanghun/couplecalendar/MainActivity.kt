@@ -139,13 +139,18 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun setupBackHandling() {
+        /* v1.3.1 — 뒤로가기는 웹 앱이 먼저 처리한다.
+           - true: 라이트박스·시트·스와이프 카드를 닫거나 다른 탭 → 달력 탭으로 이동 (웹이 처리)
+           - false: 달력 메인 루트 → 앱을 끝내지 않고 무시 (홈 버튼·최근 앱으로만 종료) */
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (webView.canGoBack()) {
-                    webView.goBack()
-                } else {
-                    isEnabled = false
-                    onBackPressedDispatcher.onBackPressed()
+                try {
+                    webView.evaluateJavascript(
+                        "(function(){try{return window.__ccHandleBack ? window.__ccHandleBack() : false;}catch(e){return false;}})()"
+                    ) { result ->
+                        /* "true"면 웹이 닫기/탭 이동 처리 완료 · "false"/null이면 아무 것도 하지 않음 */
+                    }
+                } catch (_: Exception) {
                 }
             }
         })
@@ -164,7 +169,7 @@ class MainActivity : AppCompatActivity() {
         s.setSupportZoom(false)
         s.builtInZoomControls = false
         s.displayZoomControls = false
-        s.userAgentString = s.userAgentString + " CoupleCalendarAndroid/1.3.0"
+        s.userAgentString = s.userAgentString + " CoupleCalendarAndroid/1.3.1"
         webView.overScrollMode = View.OVER_SCROLL_NEVER
         val dark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
             Configuration.UI_MODE_NIGHT_YES

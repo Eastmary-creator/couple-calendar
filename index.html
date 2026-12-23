@@ -263,6 +263,20 @@
     .dev-thumb img{ width:100%; height:100%; object-fit:cover; display:block; }
     .dev-thumb b{ position:absolute; right:.15rem; bottom:.15rem; background:rgba(8,10,20,.72); color:#fff; font-size:.52rem; font-weight:800; line-height:1.2; border-radius:999px; padding:.04rem .28rem; }
 
+    /* ---------- 날짜 상세 시트 카드 스와이프 (v1.2.3) ----------
+       왼쪽으로 밀면 오른쪽에서 🗑️ 삭제, 오른쪽으로 밀면 왼쪽에서 ✏️ 수정 버튼이 드러남 */
+    .day-swipe{ position:relative; overflow:hidden; border-radius:.85rem; background:var(--surface-2); }
+    .day-swipe-act{ position:absolute; top:0; bottom:0; width:84px; z-index:0; border:none; margin:0; padding:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:.16rem; font-family:inherit; font-size:.71rem; font-weight:800; letter-spacing:-.01em; color:#fff; cursor:pointer; -webkit-tap-highlight-color:transparent; }
+    .day-swipe-act .dsa-ico{ font-size:1.02rem; line-height:1; }
+    .day-swipe-act .dsa-label{ line-height:1; }
+    .day-swipe-act.act-edit{ left:0; background:linear-gradient(180deg,#8b74ff,#6c4bf0); }
+    .day-swipe-act.act-edit:active{ background:#5b3fe0; }
+    .day-swipe-act.act-delete{ right:0; background:linear-gradient(180deg,#f05252,#dc2626); }
+    .day-swipe-act.act-delete:active{ background:#b91c1c; }
+    .day-swipe .day-ev{ position:relative; z-index:1; transform:translate3d(0,0,0); transition:transform .24s cubic-bezier(0.22, 1, 0.36, 1); will-change:transform; touch-action:pan-y; }
+    html[data-theme="dark"] .day-swipe-act.act-edit{ background:linear-gradient(180deg,#7d6af5,#5b45d6); }
+    html[data-theme="dark"] .day-swipe-act.act-delete{ background:linear-gradient(180deg,#e04848,#c22b2b); }
+
     /* ---------- 추억 기록 (v1.1) ---------- */
     .mem-card{ border:1px solid var(--border); background:var(--surface-2); border-radius:.9rem; padding:.68rem .7rem .72rem; display:flex; flex-direction:column; gap:.5rem; }
     .mem-head{ display:flex; align-items:center; justify-content:space-between; gap:.4rem; }
@@ -390,7 +404,7 @@
    - 모든 데이터는 localStorage에 자동 저장, 설정 시 Firestore와 동기화
    ============================================================ */
 
-var APP_VERSION = '1.2.2';
+var APP_VERSION = '1.2.3';
 
 var STORE_KEYS = {
   events: 'cc_events_v1',
@@ -1498,7 +1512,11 @@ function htmlDaySheet(iso) {
       if (ev.place || ev.food) {
         placeFood = '<span class="dev-memo dev-mem-line">' + (ev.place ? '📍 ' + esc(ev.place) : '') + (ev.place && ev.food ? ' · ' : '') + (ev.food ? '🍽️ ' + esc(ev.food) : '') + '</span>';
       }
-      h += '<button type="button" class="day-ev cat-' + ev.category + '" data-action="open-event" data-id="' + esc(ev.id) + '" data-from-day="' + iso + '">'
+      /* v1.2.3 — 카드 스와이프: 왼쪽으로 밀면 🗑️ 삭제(오른쪽 뒤), 오른쪽으로 밀면 ✏️ 수정(왼쪽 뒤) */
+      h += '<div class="day-swipe cat-' + ev.category + '" data-id="' + esc(ev.id) + '" data-from-day="' + iso + '">'
+        + '<button type="button" class="day-swipe-act act-edit" data-action="day-swipe-edit" data-id="' + esc(ev.id) + '" data-date="' + iso + '" aria-label="' + esc(ev.title) + ' 수정"><span class="dsa-ico">✏️</span><span class="dsa-label">수정</span></button>'
+        + '<button type="button" class="day-swipe-act act-delete" data-action="day-swipe-delete" data-id="' + esc(ev.id) + '" data-date="' + iso + '" aria-label="' + esc(ev.title) + ' 삭제"><span class="dsa-ico">🗑️</span><span class="dsa-label">삭제</span></button>'
+        + '<button type="button" class="day-ev cat-' + ev.category + '" data-action="open-event" data-id="' + esc(ev.id) + '" data-from-day="' + iso + '">'
         + '<span class="dev-strip"></span>'
         + '<span class="dev-main"><span class="dev-title">' + esc(ev.title) + '</span>'
         + '<span class="dev-meta">' + esc(evTimeText(ev)) + '</span>'
@@ -1509,7 +1527,8 @@ function htmlDaySheet(iso) {
         + (evPhotos.length ? '<span class="dev-thumb"><img src="' + esc(evPhotos[0]) + '" alt="">' + (evPhotos.length > 1 ? '<b>' + evPhotos.length + '</b>' : '') + '</span>' : '')
         + '<span class="tag cat-' + ev.category + '">' + CATS[ev.category].label + '</span>'
         + '<span class="who-badge" style="background:var(--surface-3)">' + AUTHORS[ev.author].short + '</span>'
-        + '</button>';
+        + '</button>'
+        + '</div>';
     }
     h += '</div>';
   }
@@ -2076,6 +2095,9 @@ function openSheetHtml(html) {
   var sheet = document.getElementById('sheet');
   var overlay = document.getElementById('overlay');
   if (!sheet || !overlay) return;
+  /* v1.2.3 — 시트 내용이 새로 그려지면 스와이프 카드 상태도 초기화 */
+  openDaySwipeWrap = null;
+  daySwipeState = null;
   sheet.innerHTML = html;
   sheet.scrollTop = 0;
   sheet.classList.add('open');
@@ -2087,6 +2109,8 @@ function closeSheet() {
   var overlay = document.getElementById('overlay');
   if (sheet) sheet.classList.remove('open');
   if (overlay) overlay.classList.remove('open');
+  openDaySwipeWrap = null;
+  daySwipeState = null;
   sheetCtx = null;
 }
 
@@ -2399,6 +2423,32 @@ function deleteEventFromForm() {
   toast('일정을 삭제했어요');
   render();
   if (returnDay) openDaySheet(returnDay);
+}
+
+/* v1.2.3 — 날짜 상세 시트에서 카드 스와이프 🗑️ 삭제 버튼을 눌렀을 때.
+   기존 편집 시트의 삭제 흐름(확인 → 저장 → 동기화 → 활동 로그 → 달력 갱신)과 동일하게 처리하고
+   시트는 닫지 않고 목록만 즉시 새로 그립니다. */
+function deleteEventFromDaySheet(id, fromISO) {
+  if (!id) return;
+  var target = findEvent(id);
+  if (!target) { toast('일정을 찾지 못했어요'); return; }
+  if (!window.confirm('이 일정을 삭제할까요?')) return;
+  state.events = state.events.filter(function (e) { return e.id !== id; });
+  saveEvents();
+  syncRemove(id);
+  logActivity({ kind: 'event', action: 'delete', title: target.title, date: target.start, endDate: target.end, author: target.author });
+  toast('일정을 삭제했어요');
+  render();
+  var iso = fromISO || ((sheetCtx && sheetCtx.type === 'day') ? sheetCtx.date : null);
+  if (iso && isValidISO(iso)) {
+    var sh = document.getElementById('sheet');
+    var keepTop = sh ? sh.scrollTop : 0;
+    openDaySheet(iso);
+    var sh2 = document.getElementById('sheet');
+    if (sh2) sh2.scrollTop = keepTop;
+  } else {
+    closeSheet();
+  }
 }
 
 function saveDdayFromForm() {
@@ -3016,6 +3066,161 @@ function onSwipeCancel() {
   swipeState = null;
 }
 
+/* ============================================================
+   v1.2.3 — 날짜 상세 시트 일정 카드 좌/우 스와이프 (수정 · 삭제)
+   - 왼쪽 스와이프: 카드가 -84px로 스냅 → 오른쪽 뒤의 빨간 '🗑️ 삭제' 노출
+   - 오른쪽 스와이프: 카드가 +84px로 스냅 → 왼쪽 뒤의 보라 '✏️ 수정' 노출
+   - 손가락 1:1 추적(최대 ±92px, 경계 고무줄 저항) · 손을 떼면 240ms 감속 스냅
+   - 수평 우세(|dx| > |dy|*1.15)일 때만 가로 추적, 세로 스크롤(|dy|>|dx|*0.9)은 그대로 허용
+   - 한 번에 한 카드만 열림 · 시트의 다른 곳을 터치하면 먼저 닫힘
+   - 스와이프 직후 300ms 동안 유령 click 무시
+   ============================================================ */
+var DAY_SWIPE_PX = 84;
+var DAY_SWIPE_MAX = 92;
+var DAY_SWIPE_MIN_X = 8;
+var DAY_SWIPE_THRESHOLD = 40;
+var DAY_SWIPE_DIR_X_RATIO = 1.15;
+var DAY_SWIPE_DIR_Y_RATIO = 0.9;
+var DAY_SWIPE_FLICK_VX = 0.35;    /* px/ms */
+var DAY_SWIPE_GUARD_MS = 300;
+var DAY_SWIPE_MS = 240;
+var DAY_SWIPE_EASE = 'cubic-bezier(0.22, 1, 0.36, 1)';
+var daySwipeState = null;         /* 진행 중인 드래그 */
+var openDaySwipeWrap = null;      /* 현재 열려 있는 카드 래퍼 */
+var daySwipeGuardUntil = 0;       /* 스와이프 직후 유령 click 차단 시각 */
+
+function daySwipeFront(wrap) {
+  if (!wrap) return null;
+  return wrap.querySelector('.day-ev');
+}
+
+function daySwipeSetOffset(wrap, px, animate) {
+  var front = daySwipeFront(wrap);
+  if (!front) return;
+  front.style.transition = animate ? ('transform ' + DAY_SWIPE_MS + 'ms ' + DAY_SWIPE_EASE) : 'none';
+  front.style.transform = 'translate3d(' + px + 'px, 0, 0)';
+}
+
+function closeDaySwipe(wrap, animate) {
+  if (!wrap) return;
+  daySwipeSetOffset(wrap, 0, animate !== false);
+  wrap.classList.remove('swipe-delete-open', 'swipe-edit-open');
+  wrap.removeAttribute('data-swipe');
+  if (openDaySwipeWrap === wrap) openDaySwipeWrap = null;
+}
+
+function openDaySwipe(wrap, dir) {
+  if (!wrap) return;
+  if (openDaySwipeWrap && openDaySwipeWrap !== wrap) closeDaySwipe(openDaySwipeWrap, true);
+  var isEdit = dir === 'edit';
+  daySwipeSetOffset(wrap, isEdit ? DAY_SWIPE_PX : -DAY_SWIPE_PX, true);
+  wrap.classList.toggle('swipe-edit-open', isEdit);
+  wrap.classList.toggle('swipe-delete-open', !isEdit);
+  wrap.setAttribute('data-swipe', isEdit ? 'edit' : 'delete');
+  openDaySwipeWrap = wrap;
+}
+
+function onDaySwipeStart(ev) {
+  if (!ev.touches || !ev.touches[0]) return;
+  var target = ev.target;
+  if (!target || !target.closest) return;
+  daySwipeState = null;
+  var wrap = target.closest('.day-swipe');
+  /* 열린 카드 밖을 누르면 기존 열린 카드를 먼저 스르르 닫는다 */
+  if (openDaySwipeWrap && wrap !== openDaySwipeWrap) closeDaySwipe(openDaySwipeWrap, true);
+  if (!wrap) return;
+  if (target.closest('.day-swipe-act')) return;   /* 뒤의 수정/삭제 버튼 터치는 그대로 버튼이 받음 */
+  var front = target.closest('.day-ev');
+  if (!front || front.parentNode !== wrap) return;
+  if (ev.touches.length !== 1) return;
+  var t = ev.touches[0];
+  var base = 0;
+  if (openDaySwipeWrap === wrap) base = wrap.getAttribute('data-swipe') === 'edit' ? DAY_SWIPE_PX : -DAY_SWIPE_PX;
+  var pn = (window.performance && performance.now) ? performance.now() : Date.now();
+  daySwipeState = {
+    wrap: wrap, front: front, id: wrap.getAttribute('data-id') || '',
+    x0: t.clientX, y0: t.clientY, base: base, offset: base,
+    locked: '', samples: [], t0: pn
+  };
+  if (openDaySwipeWrap === wrap) front.style.transition = 'none';
+}
+
+function onDaySwipeMove(ev) {
+  var st = daySwipeState;
+  if (!st) return;
+  if (!ev.touches || ev.touches.length !== 1) return;
+  var t = ev.touches[0];
+  var dx = t.clientX - st.x0;
+  var dy = t.clientY - st.y0;
+  var adx = Math.abs(dx), ady = Math.abs(dy);
+  if (st.locked === 'y') return;
+  if (!st.locked) {
+    if (adx < DAY_SWIPE_MIN_X && ady < DAY_SWIPE_MIN_X) return;
+    if (ady > adx * DAY_SWIPE_DIR_Y_RATIO) { st.locked = 'y'; return; }   /* 세로 스크롤 허용 */
+    if (adx > ady * DAY_SWIPE_DIR_X_RATIO && adx > DAY_SWIPE_MIN_X) {
+      st.locked = 'x';
+      st.front.style.transition = 'none';
+      if (openDaySwipeWrap && openDaySwipeWrap !== st.wrap) closeDaySwipe(openDaySwipeWrap, true);
+    } else {
+      return;
+    }
+  }
+  if (st.locked === 'x') {
+    if (ev.cancelable) ev.preventDefault();   /* 시트 세로 스크롤 · 배경 스와이프 차단 */
+    if (ev.stopPropagation) ev.stopPropagation();
+    var raw = st.base + dx;
+    var off;
+    if (raw > DAY_SWIPE_PX) off = DAY_SWIPE_PX + (raw - DAY_SWIPE_PX) * 0.22;          /* 고무줄 저항 */
+    else if (raw < -DAY_SWIPE_PX) off = -DAY_SWIPE_PX + (raw + DAY_SWIPE_PX) * 0.22;
+    else off = raw;
+    if (off > DAY_SWIPE_MAX) off = DAY_SWIPE_MAX;
+    if (off < -DAY_SWIPE_MAX) off = -DAY_SWIPE_MAX;
+    st.offset = off;
+    var now = (window.performance && performance.now) ? performance.now() : Date.now();
+    st.samples.push({ x: dx, t: now });
+    while (st.samples.length > 1 && now - st.samples[0].t > 120) st.samples.shift();
+    st.front.style.transform = 'translate3d(' + off + 'px, 0, 0)';
+  }
+}
+
+function onDaySwipeEnd(ev) {
+  var st = daySwipeState;
+  daySwipeState = null;
+  if (!st || st.locked !== 'x') return;   /* 탭이거나 세로 스크롤 */
+  var t = (ev.changedTouches && ev.changedTouches[0]) ? ev.changedTouches[0] : null;
+  var dx = t ? (t.clientX - st.x0) : (st.offset - st.base);
+  var nowT = (window.performance && performance.now) ? performance.now() : Date.now();
+  var vx = 0;
+  if (st.samples.length >= 2) {
+    var last = st.samples[st.samples.length - 1];
+    if (nowT - last.t <= 80) {
+      var first = st.samples[0];
+      if (last.t > first.t) vx = (last.x - first.x) / (last.t - first.t);
+    }
+  } else if (st.samples.length === 1) {
+    var span = nowT - st.t0;
+    if (span > 0 && nowT - st.samples[0].t <= 80) vx = st.samples[0].x / span;
+  }
+  var dir = '';
+  if (st.offset <= -DAY_SWIPE_THRESHOLD || (vx < -DAY_SWIPE_FLICK_VX && dx < -16)) dir = 'delete';
+  else if (st.offset >= DAY_SWIPE_THRESHOLD || (vx > DAY_SWIPE_FLICK_VX && dx > 16)) dir = 'edit';
+  daySwipeGuardUntil = Date.now() + DAY_SWIPE_GUARD_MS;
+  if (dir) openDaySwipe(st.wrap, dir);
+  else closeDaySwipe(st.wrap, true);
+  try {
+    if (window.__CC__) window.__CC__.lastDaySwipe = { dx: dx, offset: st.offset, vx: vx, dir: dir, id: st.id };
+  } catch (e) {}
+}
+
+function onDaySwipeCancel() {
+  var st = daySwipeState;
+  daySwipeState = null;
+  if (!st || st.locked !== 'x') return;
+  if (st.base > 0) openDaySwipe(st.wrap, 'edit');
+  else if (st.base < 0) openDaySwipe(st.wrap, 'delete');
+  else closeDaySwipe(st.wrap, true);
+}
+
 function goToday() {
   state.cursor = currentMonth();
   state.view = 'calendar';
@@ -3048,6 +3253,17 @@ function onClick(ev) {
   var t = ev.target;
   if (!t || !t.closest) return;
   if (t.id === 'lightbox') { closeLightbox(); return; }
+  /* v1.2.3 — 날짜 상세 시트 스와이프 카드 click 처리 */
+  var dsWrap = t.closest('.day-swipe');
+  var dsAct = t.closest('.day-swipe-act');
+  if (dsWrap) {
+    /* 스와이프 직후 300ms 내 유령 click 무시 (카드 앞면에만 적용, 뒤 버튼은 즉시 동작) */
+    if (Date.now() < daySwipeGuardUntil && !dsAct) return;
+    /* 열린 카드의 앞면을 탭하면 편집을 여는 대신 카드를 닿기 */
+    if (openDaySwipeWrap === dsWrap && !dsAct) { closeDaySwipe(dsWrap, true); return; }
+  }
+  /* 시트의 다른 곳을 클릭하면 기존 열린 카드를 먼저 닫기 */
+  if (openDaySwipeWrap && dsWrap !== openDaySwipeWrap) closeDaySwipe(openDaySwipeWrap, true);
   var el = t.closest('[data-action]');
   if (!el) return;
   /* 스와이프 직후 짧은 시간 동안의 유령 click은 무시 (날짜 상세 시트 오열 방지) */
@@ -3073,6 +3289,14 @@ function onClick(ev) {
       openEventEditor(el.getAttribute('data-id'), null, fromDay);
       break;
     }
+    case 'day-swipe-edit': {
+      var eWrap = el.closest('.day-swipe');
+      if (eWrap) closeDaySwipe(eWrap, false);
+      var eDay = el.getAttribute('data-date') || ((sheetCtx && sheetCtx.type === 'day') ? sheetCtx.date : null);
+      openEventEditor(el.getAttribute('data-id'), null, eDay);
+      break;
+    }
+    case 'day-swipe-delete': deleteEventFromDaySheet(el.getAttribute('data-id'), el.getAttribute('data-date')); break;
     case 'add-event': openEventEditor(null, todayISO(), null); break;
     case 'add-event-on': openEventEditor(null, el.getAttribute('data-date'), el.getAttribute('data-date')); break;
     case 'add-dday': openDdayEditor(null); break;
@@ -3205,6 +3429,14 @@ function bindEvents() {
     viewEl.addEventListener('touchend', onSwipeEnd, { passive: true });
     viewEl.addEventListener('touchcancel', onSwipeCancel, { passive: true });
   }
+  /* v1.2.3 — 날짜 상세 시트 카드 스와이프 (시트 내용은 innerHTML로 갈아끼우므로 #sheet에 위임) */
+  var sheetEl = document.getElementById('sheet');
+  if (sheetEl && sheetEl.addEventListener) {
+    sheetEl.addEventListener('touchstart', onDaySwipeStart, { passive: true });
+    sheetEl.addEventListener('touchmove', onDaySwipeMove, { passive: false });
+    sheetEl.addEventListener('touchend', onDaySwipeEnd, { passive: true });
+    sheetEl.addEventListener('touchcancel', onDaySwipeCancel, { passive: true });
+  }
   /* 드래그 잔여 상태 정리 */
   document.addEventListener('keydown', function (ev) {
     if (ev.key === 'Escape') {
@@ -3276,6 +3508,10 @@ window.__CC__ = {
   htmlDdayView: htmlDdayView,
   htmlSettings: htmlSettings,
   htmlDaySheet: htmlDaySheet,
+  DAY_SWIPE_PX: DAY_SWIPE_PX,
+  openDaySwipe: openDaySwipe,
+  closeDaySwipe: closeDaySwipe,
+  deleteEventFromDaySheet: deleteEventFromDaySheet,
   htmlEventEditor: htmlEventEditor,
   htmlDdayEditor: htmlDdayEditor,
   htmlIcsSheet: htmlIcsSheet,

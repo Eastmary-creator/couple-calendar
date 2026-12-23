@@ -1,5 +1,6 @@
 package com.sanghun.couplecalendar
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Intent
@@ -7,6 +8,7 @@ import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.Typeface
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -20,6 +22,7 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.LinearLayout
@@ -48,13 +51,13 @@ class MainActivity : AppCompatActivity() {
         private val POLL_JS = """
             (function(){
               try {
-                var keys=['cc_sync_v1','cc_events_v1','cc_ddays_v1','cc_prefs_v1'];
+                var keys=['cc_sync_v1','cc_events_v1','cc_ddays_v1','cc_prefs_v1','cc_device_id_v1'];
                 var vals={}; var all='';
                 for (var i=0;i<keys.length;i++){ var v=localStorage.getItem(keys[i])||''; vals[keys[i]]=v; all+=v.length+':'+v+'|'; }
                 var h=0; for (var j=0;j<all.length;j++){ h=((h<<5)-h+all.charCodeAt(j))|0; }
                 if (window.__ccLastHash !== h) {
                   window.__ccLastHash = h;
-                  window.AndroidWidget.postStorage(JSON.stringify({sync: vals['cc_sync_v1'], events: vals['cc_events_v1'], ddays: vals['cc_ddays_v1'], prefs: vals['cc_prefs_v1']}));
+                  window.AndroidWidget.postStorage(JSON.stringify({sync: vals['cc_sync_v1'], events: vals['cc_events_v1'], ddays: vals['cc_ddays_v1'], prefs: vals['cc_prefs_v1'], deviceId: vals['cc_device_id_v1']}));
                 }
                 return String(h);
               } catch(e) { return 'err'; }
@@ -70,6 +73,16 @@ class MainActivity : AppCompatActivity() {
     private var pollHandler: Handler? = null
     private var settingsDialog: AlertDialog? = null
     private var dialogStatus: TextView? = null
+    private var pendingTestNotif = false
+
+    private val notifPermLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            if (granted && pendingTestNotif) {
+                NotificationHelper.ensureChannel(this)
+                NotificationHelper.showTest(this)
+            }
+            pendingTestNotif = false
+        }
 
     private val fileChooserLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -104,6 +117,11 @@ class MainActivity : AppCompatActivity() {
 
         setupWebView()
         setupBackHandling()
+
+        // v1.3.0 — 상대방 변경 알림 채널/주기 워커/알림 권한
+        NotificationHelper.ensureChannel(this)
+        ChangeCheckScheduler.syncSchedule(this)
+        maybeRequestNotificationPermission()
 
         val what = intent?.getStringExtra(EXTRA_OPEN_WHAT)
         if (what == "add") pendingAdd = true
@@ -146,7 +164,7 @@ class MainActivity : AppCompatActivity() {
         s.setSupportZoom(false)
         s.builtInZoomControls = false
         s.displayZoomControls = false
-        s.userAgentString = s.userAgentString + " CoupleCalendarAndroid/1.2.0"
+        s.userAgentString = s.userAgentString + " CoupleCalendarAndroid/1.3.0"
         webView.overScrollMode = View.OVER_SCROLL_NEVER
         val dark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
             Configuration.UI_MODE_NIGHT_YES
@@ -289,8 +307,27 @@ class MainActivity : AppCompatActivity() {
                 val o = JSONObject(payload)
                 val syncRaw = o.optString("sync", "")
                 val eventsRaw = o.optString("events", "")
+                val prefsRaw = o.optString("prefs", "")
+                val deviceId = o.optString("deviceId", "")
                 var syncChanged = false
                 var webRoom = ""
+
+                // v1.3.0 — 웹 앱의 기기 ID(cc_device_id_v1)를 보관해 알림 워커가 '내 변경'을 거를 수 있게 함
+                if (deviceId.isNotBlank() && deviceId != Prefs.webDeviceId(this@MainActivity)) {
+                    Prefs.setWebDeviceId(this@MainActivity, deviceId)
+                }
+                // 웹 설정(cc_prefs_v1.myAuthor)이 바뀌었을 때만 네이티브 '내 이름'을 따라가게 함
+                if (prefsRaw.startsWith("{")) {
+                    try {
+                        val wa = JSONObject(prefsRaw).optString("myAuthor", "")
+                        if ((wa == "sanghoon" || wa == "jaehee") && wa != Prefs.webMyAuthor(this@MainActivity)) {
+                            Prefs.setWebMyAuthor(this@MainActivity, wa)
+                            Prefs.setMyAuthor(this@MainActivity, wa)
+                        }
+                    } catch (_: Exception) {
+                    }
+                }
+
                 if (syncRaw.startsWith("{")) {
                     val s = JSONObject(syncRaw)
                     webRoom = s.optString("roomCode", "")
@@ -323,6 +360,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 if (syncChanged) {
                     runOnUiThread { updateStatus() }
+                    ChangeCheckScheduler.syncSchedule(this@MainActivity)
                     WidgetSync.syncAsyncAndUpdate(this@MainActivity) {
                         runOnUiThread { updateStatus() }
                     }
@@ -352,6 +390,33 @@ class MainActivity : AppCompatActivity() {
             val quoted = JSONObject.quote(payload)
             val js = "(function(){try{localStorage.setItem('cc_sync_v1', $quoted); location.reload(); return 'ok';}catch(e){return 'err';}})();"
             webView.evaluateJavascript(js, null)
+        } catch (_: Exception) {
+        }
+    }
+
+    /** Android 13+ 알림 권한을 아직 묻지 않았고 알림 스위치가 켜져 있으면 1회 요청 */
+    private fun maybeRequestNotificationPermission() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        if (!Prefs.notifyEnabled(this)) return
+        if (NotificationHelper.hasPermission(this)) return
+        if (Prefs.notifPermAsked(this)) return
+        Prefs.setNotifPermAsked(this, true)
+        try {
+            notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } catch (_: Exception) {
+        }
+    }
+
+    /** 네이티브 다이얼로그에서 고른 '내 이름'을 웹 설정(cc_prefs_v1.myAuthor)에도 반영 */
+    private fun applyMyAuthorToWeb(v: String) {
+        if (v != "sanghoon" && v != "jaehee") return
+        val quoted = JSONObject.quote(v)
+        val js = "(function(){try{" +
+            "if(window.__ccSetMyAuthor){return window.__ccSetMyAuthor($quoted);}" +
+            "var p=JSON.parse(localStorage.getItem('cc_prefs_v1')||'{}');p.myAuthor=$quoted;" +
+            "localStorage.setItem('cc_prefs_v1',JSON.stringify(p));return 'ls';}catch(e){return 'err';}})();"
+        try {
+            if (pageLoaded) webView.evaluateJavascript(js, null)
         } catch (_: Exception) {
         }
     }
@@ -478,6 +543,68 @@ class MainActivity : AppCompatActivity() {
         }
         root.addView(applyWeb)
 
+        /* v1.3.0 — 상대방 일정 변경 알림 */
+        val notifyBox = CheckBox(this).apply {
+            text = "상대방 일정 변경 알림 (약 15분 주기 · 무료)"
+            textSize = 13f
+            isChecked = Prefs.notifyEnabled(this@MainActivity)
+            setPadding(0, dp(12), 0, 0)
+        }
+        root.addView(notifyBox)
+
+        root.addView(label("내 이름 (내 변경 알림 제외)"))
+        val myAuthorGroup = RadioGroup(this).apply { orientation = RadioGroup.HORIZONTAL }
+        val rbMeSanghun = RadioButton(this).apply { id = View.generateViewId(); text = "상훈"; textSize = 13f }
+        val rbMeJaehee = RadioButton(this).apply { id = View.generateViewId(); text = "재희"; textSize = 13f }
+        val rbMeNone = RadioButton(this).apply { id = View.generateViewId(); text = "안 가림"; textSize = 13f }
+        myAuthorGroup.addView(rbMeSanghun)
+        myAuthorGroup.addView(rbMeJaehee)
+        myAuthorGroup.addView(rbMeNone)
+        when (Prefs.myAuthor(this)) {
+            "jaehee" -> myAuthorGroup.check(rbMeJaehee.id)
+            "none" -> myAuthorGroup.check(rbMeNone.id)
+            else -> myAuthorGroup.check(rbMeSanghun.id)
+        }
+        root.addView(myAuthorGroup)
+
+        val notifyBtns = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(8), 0, 0)
+        }
+        val testBtn = Button(this).apply {
+            text = "테스트 알림 보내기"
+            textSize = 12f
+            isAllCaps = false
+        }
+        val checkBtn = Button(this).apply {
+            text = "지금 확인하기"
+            textSize = 12f
+            isAllCaps = false
+        }
+        notifyBtns.addView(testBtn, LinearLayout.LayoutParams(0, -2, 1f))
+        notifyBtns.addView(checkBtn, LinearLayout.LayoutParams(0, -2, 1f))
+        root.addView(notifyBtns)
+
+        testBtn.setOnClickListener {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !NotificationHelper.hasPermission(this)) {
+                pendingTestNotif = true
+                Prefs.setNotifPermAsked(this, true)
+                try {
+                    notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                } catch (_: Exception) {
+                }
+                Toast.makeText(this, "알림 권한을 허용하면 테스트 알림을 보여드려요", Toast.LENGTH_SHORT).show()
+            } else {
+                NotificationHelper.ensureChannel(this)
+                NotificationHelper.showTest(this)
+                Toast.makeText(this, "테스트 알림을 보냈어요 · 상단 알림창을 확인해 보세요", Toast.LENGTH_SHORT).show()
+            }
+        }
+        checkBtn.setOnClickListener {
+            ChangeCheckScheduler.runNow(this)
+            Toast.makeText(this, "지금 확인을 시작했어요 · 새 변경이 있으면 알려드려요", Toast.LENGTH_SHORT).show()
+        }
+
         val note = TextView(this).apply {
             text = "설정은 이 기기에만 저장돼요. APK나 GitHub 저장소에는 비밀값이 들어가지 않아요."
             textSize = 11f
@@ -529,8 +656,17 @@ class MainActivity : AppCompatActivity() {
                 val chosenLanes =
                     (lanesGroup.findViewById<RadioButton>(lanesGroup.checkedRadioButtonId)?.tag as? Int) ?: 6
                 Prefs.setMaxLanes(this, chosenLanes)
+                val chosenAuthor = when (myAuthorGroup.checkedRadioButtonId) {
+                    rbMeJaehee.id -> "jaehee"
+                    rbMeNone.id -> "none"
+                    else -> "sanghoon"
+                }
+                Prefs.setNotifyEnabled(this, notifyBox.isChecked)
+                Prefs.setMyAuthor(this, chosenAuthor)
                 dialog.dismiss()
+                if (applyWeb.isChecked) applyMyAuthorToWeb(chosenAuthor)
                 if (applyWeb.isChecked) applySyncToWeb(parsed, room)
+                ChangeCheckScheduler.syncSchedule(this)
                 updateStatus()
                 WidgetRenderer.updateAll(this)
                 Toast.makeText(this, "저장했어요 · Firestore에서 불러오는 중…", Toast.LENGTH_SHORT).show()
@@ -545,6 +681,7 @@ class MainActivity : AppCompatActivity() {
             }
             dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
                 Prefs.clearConfig(this)
+                ChangeCheckScheduler.syncSchedule(this)
                 dialog.dismiss()
                 updateStatus()
                 WidgetRenderer.updateAll(this)

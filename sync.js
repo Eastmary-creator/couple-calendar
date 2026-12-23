@@ -31,6 +31,29 @@
   var SDK_BASE = 'https://www.gstatic.com/firebasejs/' + SDK_VERSION + '/';
   var ROOT_COLLECTION = 'coupleCalendars';
   var ITEMS_SUBCOLLECTION = 'items';
+  var ACTIVITY_SUBCOLLECTION = 'activity';
+  var DEVICE_ID_KEY = 'cc_device_id_v1';
+  var ISO_RE = /^\d{4}-\d{2}-\d{2}$/;
+  var memoryDeviceId = '';
+
+  // 기기별 랜덤 ID (localStorage cc_device_id_v1에 영속). 알림 워커가 '내 변경'을 거르는 데 씁니다.
+  function getDeviceId() {
+    try {
+      var v = global.localStorage ? global.localStorage.getItem(DEVICE_ID_KEY) : '';
+      if (v && /^[A-Za-z0-9_-]{6,64}$/.test(v)) return v;
+    } catch (e) {}
+    if (memoryDeviceId) return memoryDeviceId;
+    var id = 'dev_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+    memoryDeviceId = id;
+    try {
+      if (global.localStorage) global.localStorage.setItem(DEVICE_ID_KEY, id);
+    } catch (e) {}
+    return id;
+  }
+
+  function newLogId() {
+    return 'act_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 7);
+  }
 
   // esprima 등 구형 파서에서도 문법 검사가 되도록 동적 import는 Function으로 감쌉니다.
   var dynamicImport = new Function('u', 'return import(u);');
@@ -94,10 +117,12 @@
     var stopped = false;
     var ready = false;
     var queue = [];
+    var pendingActivity = [];
     var unsub = null;
     var app = null;
     var fns = null;
     var itemsCol = null;
+    var activityCol = null;
 
     function emit(status, detail) {
       if (!stopped) onStatus(status, detail || '');
@@ -132,6 +157,42 @@
         var op = queue.shift();
         execOp(op);
       }
+      flushActivity();
+    }
+
+    // 활동 로그 1건 기록 (coupleCalendars/{room}/activity/{logId}).
+    // 실패해도 조용히 콘솔 경고만 남기고 절대 던지지 않습니다.
+    function flushActivity() {
+      if (!ready || stopped || !fns || !activityCol) return;
+      while (pendingActivity.length) {
+        var payload = pendingActivity.shift();
+        try {
+          var p = fns.setDoc(fns.doc(activityCol, newLogId()), payload);
+          if (p && typeof p.catch === 'function') {
+            p.catch(function (err) {
+              try { if (global.console && console.warn) console.warn('activity log failed', err); } catch (e) {}
+            });
+          }
+        } catch (e) {
+          try { if (global.console && console.warn) console.warn('activity log failed', e); } catch (e2) {}
+        }
+      }
+    }
+
+    function buildActivity(entry) {
+      var e = entry || {};
+      var out = {
+        kind: e.kind === 'dday' ? 'dday' : 'event',
+        action: String(e.action || 'update'),
+        title: String(e.title == null ? '' : e.title).slice(0, 60),
+        author: String(e.author || 'both'),
+        actorName: String(e.actorName || ''),
+        actorDeviceId: getDeviceId(),
+        ts: typeof e.ts === 'number' ? e.ts : Date.now()
+      };
+      if (e.date && ISO_RE.test(String(e.date))) out.date = String(e.date);
+      if (e.endDate && ISO_RE.test(String(e.endDate))) out.endDate = String(e.endDate);
+      return out;
     }
 
     function enqueue(op) {
@@ -167,10 +228,22 @@
       remove: function (id) {
         enqueue({ type: 'remove', id: String(id) });
       },
+      logActivity: function (entry) {
+        if (stopped) return false;
+        try {
+          if (pendingActivity.length >= 50) pendingActivity.shift();
+          pendingActivity.push(buildActivity(entry));
+          flushActivity();
+          return true;
+        } catch (e) {
+          return false;
+        }
+      },
       stop: function () {
         if (stopped) return;
         stopped = true;
         queue = [];
+        pendingActivity = [];
         if (unsub) {
           try { unsub(); } catch (e) {}
           unsub = null;
@@ -181,6 +254,7 @@
         app = null;
         fns = null;
         itemsCol = null;
+        activityCol = null;
       }
     };
 
@@ -205,6 +279,7 @@
         deleteApp: appMod.deleteApp
       };
       itemsCol = fns.collection(db, ROOT_COLLECTION, roomCode, ITEMS_SUBCOLLECTION);
+      activityCol = fns.collection(db, ROOT_COLLECTION, roomCode, ACTIVITY_SUBCOLLECTION);
       unsub = fns.onSnapshot(itemsCol, function (snap) {
         if (stopped) return;
         var items = [];
@@ -241,12 +316,13 @@
   }
 
   global.CoupleSync = {
-    version: '1.0.0',
+    version: '1.1.0',
     sdkVersion: SDK_VERSION,
     connect: connect,
     parseConfigText: parseConfigText,
     validateConfig: validateConfig,
     validateRoom: validateRoom,
-    generateRoomCode: generateRoomCode
+    generateRoomCode: generateRoomCode,
+    getDeviceId: getDeviceId
   };
 })(typeof window !== 'undefined' ? window : this);

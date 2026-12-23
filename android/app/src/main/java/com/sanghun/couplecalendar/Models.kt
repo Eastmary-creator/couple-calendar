@@ -16,6 +16,20 @@ data class CalEvent(
     val memo: String
 )
 
+/** coupleCalendars/{room}/activity/{logId} — 상대방 변경 알림용 활동 로그 1건 (v1.3.0) */
+data class ActivityLog(
+    val id: String,
+    val ts: Long,
+    val kind: String,
+    val action: String,
+    val title: String,
+    val date: String,
+    val endDate: String,
+    val author: String,
+    val actorName: String,
+    val actorDeviceId: String
+)
+
 object Models {
     private val VALID_CATS = setOf("work", "personal", "love", "friend")
     private val ISO_RE = Regex("^\\d{4}-\\d{2}-\\d{2}$")

@@ -390,7 +390,7 @@
    - 모든 데이터는 localStorage에 자동 저장, 설정 시 Firestore와 동기화
    ============================================================ */
 
-var APP_VERSION = '1.2.1';
+var APP_VERSION = '1.2.2';
 
 var STORE_KEYS = {
   events: 'cc_events_v1',
@@ -739,7 +739,7 @@ function seedDdays() {
    상태 · 저장
    ============================================================ */
 function defaultPrefs() {
-  return { density: 'default', font: 'md', theme: 'auto', cat: 'all', author: 'all', showAuthor: true };
+  return { density: 'default', font: 'md', theme: 'auto', cat: 'all', author: 'all', showAuthor: true, myAuthor: 'sanghoon' };
 }
 
 var state = {
@@ -861,6 +861,7 @@ function loadState() {
     if (pr.cat === 'all' || CATS[pr.cat]) prefs.cat = pr.cat;
     if (pr.author === 'all' || AUTHORS[pr.author]) prefs.author = pr.author;
     if (typeof pr.showAuthor === 'boolean') prefs.showAuthor = pr.showAuthor;
+    if (pr.myAuthor === 'sanghoon' || pr.myAuthor === 'jaehee') prefs.myAuthor = pr.myAuthor;
   }
   state.prefs = prefs;
 }
@@ -1420,6 +1421,10 @@ function htmlSettings() {
   h += '<div class="set-card"><h2 class="set-title">테마</h2>'
     + segHtml('set-theme', [['light', '라이트'], ['dark', '다크']], resolvedTheme()) + '</div>';
 
+  h += '<div class="set-card"><h2 class="set-title">내 이름 (변경 알림 기준)</h2>'
+    + segHtml('set-my-author', [['sanghoon', '상훈'], ['jaehee', '재희']], p.myAuthor === 'jaehee' ? 'jaehee' : 'sanghoon')
+    + '<p class="set-desc">이 기기에서 추가·수정·삭제한 일정은 이 이름으로 기록돼요. 상대방 변경 알림(APK v1.3+)에서 내 변경은 알리지 않도록 거를 때 씁니다.</p></div>';
+
   h += '<div class="set-card"><h2 class="set-title">데이터 백업 · 가져오기</h2>'
     + '<p class="set-desc" style="margin-top:0">일정 ' + state.events.length + '개 · D-Day ' + state.ddays.length + '개 · 이 기기(localStorage)에 자동 저장돼요.</p>'
     + '<div class="btn-row">'
@@ -1454,6 +1459,9 @@ function htmlSettings() {
     + '</div>';
 
   var hasWidgetHook = (typeof window !== 'undefined' && window.AndroidWidget && typeof window.AndroidWidget.openSettings === 'function');
+  h += '<div class="set-card"><h2 class="set-title">상대방 변경 알림</h2>'
+    + '<p class="set-desc" style="margin-top:0">상대방 일정 변경 알림 (APK v1.3+ · 약 15분 주기)<br>APK를 설치하면 상대방이 일정·D-Day를 추가·수정·삭제할 때 상단 알림으로 알려줘요. 웹 브라우저만으로는 알림이 오지 않아요.</p>'
+    + '</div>';
   h += '<div class="set-card"><h2 class="set-title">정보</h2><p class="set-desc" style="margin-top:0">커플 달력 v' + APP_VERSION + ' · 광고 없음<br>일정은 이 기기와 (연결 시) 내 Firebase에만 저장돼요.</p>'
     + (hasWidgetHook ? '<div class="btn-row" style="margin-top:.6rem"><button type="button" class="btn sm block" data-action="open-widget-settings">🧩 위젯 설정 열기</button></div>' : '')
     + '</div>';
@@ -1570,6 +1578,7 @@ function completeDrop(mode, id, targetISO) {
     e.start = targetISO; e.end = newEnd;
     saveEvents();
     syncUpsert(remoteEventDoc(e));
+    logActivity({ kind: 'event', action: 'update', title: e.title, date: e.start, endDate: e.end, author: e.author });
     render();
     toast('📅 이동했어요 · ' + fmtRange(e));
   } else {
@@ -1582,6 +1591,7 @@ function completeDrop(mode, id, targetISO) {
     state.events.push(copy);
     saveEvents();
     syncUpsert(remoteEventDoc(copy));
+    logActivity({ kind: 'event', action: 'add', title: copy.title, date: copy.start, endDate: copy.end, author: copy.author });
     render();
     toast('📋 복사했어요 · ' + fmtRange(copy));
   }
@@ -2148,6 +2158,29 @@ function syncRemove(id) {
   try { sync.remove(id); } catch (e) {}
 }
 
+/* v1.2.2 — 상대방 변경 알림용 활동 로그 (coupleCalendars/{room}/activity/{logId}).
+   실패해도 본 저장 흐름은 절대 막지 않습니다. */
+function myActorName() {
+  return state.prefs.myAuthor === 'jaehee' ? '재희' : '상훈';
+}
+function logActivity(entry) {
+  if (!sync || typeof sync.logActivity !== 'function') return;
+  try {
+    var e = entry || {};
+    var author = e.author === 'jaehee' ? 'jaehee' : ((e.author === 'together' || e.author === 'both') ? 'both' : 'sanghun');
+    var payload = {
+      kind: e.kind === 'dday' ? 'dday' : 'event',
+      action: e.action || 'update',
+      title: String(e.title == null ? '' : e.title).slice(0, 60),
+      author: author,
+      actorName: myActorName()
+    };
+    if (e.date && isValidISO(e.date)) payload.date = e.date;
+    if (e.endDate && isValidISO(e.endDate) && e.endDate !== e.date) payload.endDate = e.endDate;
+    sync.logActivity(payload);
+  } catch (err) {}
+}
+
 function setSyncState(status, detail, room) {
   syncState = { status: status, detail: detail || '', room: room || '' };
   updateSyncUI();
@@ -2344,6 +2377,7 @@ function saveEventFromForm() {
   }
   var saveOk = saveEvents();
   syncUpsert(remoteEventDoc(ev));
+  logActivity({ kind: 'event', action: isEdit ? 'update' : 'add', title: ev.title, date: ev.start, endDate: ev.end, author: ev.author });
   var returnDay = editorState.returnDay;
   closeSheet();
   toast(saveOk ? (isEdit ? '일정을 수정했어요' : '일정을 추가했어요') : quotaToastMsg());
@@ -2355,9 +2389,11 @@ function deleteEventFromForm() {
   if (!editorState || !editorState.id) return;
   if (!window.confirm('이 일정을 삭제할까요?')) return;
   var id = editorState.id;
+  var target = findEvent(id);
   state.events = state.events.filter(function (e) { return e.id !== id; });
   saveEvents();
   syncRemove(id);
+  if (target) logActivity({ kind: 'event', action: 'delete', title: target.title, date: target.start, endDate: target.end, author: target.author });
   var returnDay = editorState.returnDay;
   closeSheet();
   toast('일정을 삭제했어요');
@@ -2384,6 +2420,7 @@ function saveDdayFromForm() {
   }
   saveDdays();
   syncUpsert(remoteDdayDoc(dd));
+  logActivity({ kind: 'dday', action: isEdit ? 'update' : 'add', title: dd.title, date: dd.date, author: 'both' });
   closeSheet();
   toast(isEdit ? 'D-Day를 수정했어요' : 'D-Day를 추가했어요');
   render();
@@ -2393,9 +2430,11 @@ function deleteDdayFromForm() {
   if (!ddayEditorState || !ddayEditorState.id) return;
   if (!window.confirm('이 D-Day를 삭제할까요?')) return;
   var id = ddayEditorState.id;
+  var targetDd = findDday(id);
   state.ddays = state.ddays.filter(function (d) { return d.id !== id; });
   saveDdays();
   syncRemove(id);
+  if (targetDd) logActivity({ kind: 'dday', action: 'delete', title: targetDd.title, date: targetDd.date, author: 'both' });
   closeSheet();
   toast('D-Day를 삭제했어요');
   render();
@@ -2419,6 +2458,9 @@ function replaceAllData(newEvents, newDdays) {
   state.ddays = newDdays;
   saveEvents();
   saveDdays();
+  if (newEvents.length || newDdays.length) {
+    logActivity({ kind: 'event', action: 'bulk_import', title: '일정 ' + newEvents.length + '건 불러오기', author: 'both' });
+  }
 }
 
 function exportJSON() {
@@ -2711,6 +2753,8 @@ function confirmIcsImport() {
   }
   saveEvents();
   for (var j = 0; j < added.length; j++) syncUpsert(remoteEventDoc(added[j]));
+  /* 대량 가져오기는 개별 로그 수십 개 대신 요약 1건만 남깁니다. */
+  logActivity({ kind: 'event', action: 'bulk_import', title: '일정 ' + added.length + '건 가져오기', author: icsState.author });
   var dup = a.dup;
   icsState = null;
   closeSheet();
@@ -3087,6 +3131,10 @@ function onClick(ev) {
       state.prefs.theme = el.getAttribute('data-value');
       savePrefs(); applyPrefs(); render();
       break;
+    case 'set-my-author':
+      state.prefs.myAuthor = el.getAttribute('data-value') === 'jaehee' ? 'jaehee' : 'sanghoon';
+      savePrefs(); render();
+      break;
     case 'export-json': exportJSON(); break;
     case 'import-json': triggerImport(); break;
     case 'import-ics': triggerIcsImport(); break;
@@ -3188,6 +3236,8 @@ function init() {
   bindEvents();
   render();
   registerServiceWorker();
+  /* v1.2.2 — 기기 ID(cc_device_id_v1)를 미리 만들어 네이티브 APK 브릿지가 읽어 갈 수 있게 합니다. */
+  try { if (window.CoupleSync && typeof window.CoupleSync.getDeviceId === 'function') window.CoupleSync.getDeviceId(); } catch (e) {}
   startSyncFromSaved();
   try {
     if (window.matchMedia) {
@@ -3248,7 +3298,20 @@ window.__CC__ = {
   fitPhotoBudget: fitPhotoBudget,
   encodePhoto: encodePhoto,
   htmlPhotoBlock: htmlPhotoBlock,
-  setIcsStateForTest: function (s) { icsState = s; }
+  setIcsStateForTest: function (s) { icsState = s; },
+  myActorName: myActorName,
+  logActivity: logActivity
+};
+
+/* APK 네이티브 설정 다이얼로그에서 '내 이름'을 바꿀 때 호출하는 훅 (v1.2.2) */
+window.__ccSetMyAuthor = function (v) {
+  if (v !== 'sanghoon' && v !== 'jaehee') return 'bad';
+  if (state.prefs.myAuthor !== v) {
+    state.prefs.myAuthor = v;
+    savePrefs();
+    if (state.view === 'settings') render();
+  }
+  return v;
 };
 </script>
 </body>

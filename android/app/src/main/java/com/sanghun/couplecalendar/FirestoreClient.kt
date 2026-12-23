@@ -1,5 +1,6 @@
 package com.sanghun.couplecalendar
 
+import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.SocketTimeoutException
@@ -93,5 +94,146 @@ object FirestoreClient {
         is SocketTimeoutException -> "네트워크 시간 초과"
         is UnknownHostException -> "인터넷에 연결할 수 없어요"
         else -> "네트워크 오류: ${e.message ?: e.javaClass.simpleName}"
+    }
+
+    // ============================================================
+    // v1.3.0 — 상대방 변경 알림: activity 로그 읽기 (읽기 전용)
+    // ============================================================
+
+    /**
+     * coupleCalendars/{room}/activity 에서 ts > sinceTs 인 로그를 최신순으로 최대 50건 읽는다.
+     * 1) runQuery (서버 필터 ts > sinceTs + orderBy ts desc + limit 50) → 읽기 낭비 최소
+     * 2) 실패하면 list (orderBy=ts desc, pageSize=50)로 폴백해 로컬에서 ts 필터링
+     */
+    fun fetchActivity(
+        projectId: String, apiKey: String, roomCode: String, sinceTs: Long
+    ): Result<List<ActivityLog>> {
+        val base = "https://firestore.googleapis.com/v1/projects/" + enc(projectId) +
+            "/databases/(default)/documents/coupleCalendars/" + enc(roomCode)
+
+        // 1) runQuery 우선
+        try {
+            val qUrl = "$base:runQuery?key=" + enc(apiKey)
+            val body = JSONObject().apply {
+                put("structuredQuery", JSONObject().apply {
+                    put("from", JSONArray().put(JSONObject().put("collectionId", "activity")))
+                    put("where", JSONObject().put("fieldFilter", JSONObject().apply {
+                        put("field", JSONObject().put("fieldPath", "ts"))
+                        put("op", "GREATER_THAN")
+                        put("value", JSONObject().put("integerValue", sinceTs.toString()))
+                    }))
+                    put("orderBy", JSONArray().put(JSONObject().apply {
+                        put("field", JSONObject().put("fieldPath", "ts"))
+                        put("direction", "DESCENDING")
+                    }))
+                    put("limit", 50)
+                })
+            }
+            val (code, text) = postJson(qUrl, body.toString())
+            if (code in 200..299) {
+                val arr = JSONArray(text)
+                val out = ArrayList<ActivityLog>()
+                for (i in 0 until arr.length()) {
+                    val row = arr.optJSONObject(i) ?: continue
+                    val doc = row.optJSONObject("document") ?: continue
+                    val log = parseActivityDoc(doc) ?: continue
+                    if (log.ts > sinceTs) out.add(log)
+                }
+                return Result.success(out.sortedByDescending { it.ts })
+            }
+        } catch (_: Exception) {
+            // 폴백으로 넘어감
+        }
+
+        // 2) list 폴백 (orderBy=ts desc, 최신 50건)
+        return try {
+            val listUrl = "$base/activity?pageSize=50&orderBy=" + enc("ts desc") + "&key=" + enc(apiKey)
+            val (code, text) = getText(listUrl)
+            if (code !in 200..299) {
+                return Result.failure(IllegalStateException(friendlyHttpError(code, if (text.isBlank()) JSONObject() else JSONObject(text))))
+            }
+            val obj = if (text.isBlank()) JSONObject() else JSONObject(text)
+            val docs = obj.optJSONArray("documents") ?: JSONArray()
+            val out = ArrayList<ActivityLog>()
+            for (i in 0 until docs.length()) {
+                val doc = docs.optJSONObject(i) ?: continue
+                val log = parseActivityDoc(doc) ?: continue
+                if (log.ts > sinceTs) out.add(log)
+            }
+            Result.success(out.sortedByDescending { it.ts })
+        } catch (e: Exception) {
+            Result.failure(IllegalStateException(friendlyNetworkError(e)))
+        }
+    }
+
+    private fun parseActivityDoc(doc: JSONObject): ActivityLog? {
+        val fields = doc.optJSONObject("fields") ?: return null
+        val name = doc.optString("name", "")
+        val id = name.substringAfterLast('/')
+        return ActivityLog(
+            id = id,
+            ts = fsLong(fields, "ts"),
+            kind = fsStr(fields, "kind"),
+            action = fsStr(fields, "action"),
+            title = fsStr(fields, "title"),
+            date = fsStr(fields, "date"),
+            endDate = fsStr(fields, "endDate"),
+            author = fsStr(fields, "author"),
+            actorName = fsStr(fields, "actorName"),
+            actorDeviceId = fsStr(fields, "actorDeviceId")
+        )
+    }
+
+    private fun fsStr(fields: JSONObject, key: String): String =
+        fields.optJSONObject(key)?.optString("stringValue", "") ?: ""
+
+    private fun fsLong(fields: JSONObject, key: String): Long {
+        val v = fields.optJSONObject(key) ?: return 0L
+        val iv = v.optString("integerValue", "")
+        if (iv.isNotBlank()) return iv.toLongOrNull() ?: 0L
+        return when (val dv = v.opt("doubleValue")) {
+            is Number -> dv.toLong()
+            is String -> dv.toDoubleOrNull()?.toLong() ?: 0L
+            else -> 0L
+        }
+    }
+
+    private fun enc(s: String): String = URLEncoder.encode(s, "UTF-8")
+
+    private fun getText(urlStr: String): Pair<Int, String> {
+        val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = 5000
+            readTimeout = 8000
+            setRequestProperty("Accept", "application/json")
+        }
+        try {
+            val code = conn.responseCode
+            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+            val text = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
+            return Pair(code, text)
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    private fun postJson(urlStr: String, body: String): Pair<Int, String> {
+        val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            connectTimeout = 5000
+            readTimeout = 8000
+            doOutput = true
+            setRequestProperty("Content-Type", "application/json; charset=utf-8")
+            setRequestProperty("Accept", "application/json")
+        }
+        try {
+            conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+            val code = conn.responseCode
+            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+            val text = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
+            return Pair(code, text)
+        } finally {
+            conn.disconnect()
+        }
     }
 }

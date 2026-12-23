@@ -118,5 +118,20 @@ class CalendarWidgetProvider : AppWidgetProvider() {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
         }
+
+        /** v1.3.0 — 상대방 변경을 감지했을 때 위젯을 즉시 새로 그립니다. */
+        fun requestRefresh(context: Context) {
+            val app = context.applicationContext
+            try {
+                WidgetRenderer.updateAll(app)
+            } catch (_: Throwable) {
+            }
+            if (Prefs.isConfigured(app)) {
+                try {
+                    WidgetSync.syncAsyncAndUpdate(app)
+                } catch (_: Throwable) {
+                }
+            }
+        }
     }
 }

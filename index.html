@@ -100,14 +100,15 @@
 
     /* ---------- 월간 달력 ---------- */
     .cal-wrap{ padding:0 .45rem; }
-    .cal-card{ background:var(--surface); border:1px solid var(--border); border-radius:1.05rem; overflow:hidden; box-shadow:var(--shadow); touch-action:pan-y; }
-    /* 좌우 스와이프로 달을 넘길 때의 짧은 슬라이드+페이드 */
-    @keyframes calInNext{ from{ transform:translateX(9%); opacity:.25; } to{ transform:translateX(0); opacity:1; } }
-    @keyframes calInPrev{ from{ transform:translateX(-9%); opacity:.25; } to{ transform:translateX(0); opacity:1; } }
-    .cal-card.cal-anim-next{ animation:calInNext .2s cubic-bezier(.22,.75,.3,1); }
-    .cal-card.cal-anim-prev{ animation:calInPrev .2s cubic-bezier(.22,.75,.3,1); }
+    /* v1.2.1 — 이전 달 | 이번 달 | 다음 달 3-패널 수평 캐러셀 (손가락 1:1 추적 + 스르르 감속 스냅)
+       트랙 폭 300%, 가운데 패널이 보이도록 translateX(-33.3333%) · 그림자는 래퍼에 */
+    .cal-carousel{ position:relative; overflow:hidden; border-radius:1.05rem; box-shadow:var(--shadow); touch-action:pan-y; }
+    .cal-track{ display:flex; width:300%; transform:translate3d(-33.3333%, 0, 0); will-change:transform; }
+    .cal-panel{ flex:none; width:33.3333%; min-width:0; pointer-events:none; }
+    .cal-panel.center{ pointer-events:auto; }
+    .cal-card{ background:var(--surface); border:1px solid var(--border); border-radius:1.05rem; overflow:hidden; touch-action:pan-y; }
     @media (prefers-reduced-motion: reduce){
-      .cal-card.cal-anim-next, .cal-card.cal-anim-prev{ animation:none; }
+      .cal-track{ transition:none !important; }
     }
     .week{ border-bottom:1px solid var(--border); }
     .week:last-child{ border-bottom:none; }
@@ -389,7 +390,7 @@
    - 모든 데이터는 localStorage에 자동 저장, 설정 시 Firestore와 동기화
    ============================================================ */
 
-var APP_VERSION = '1.2.0';
+var APP_VERSION = '1.2.1';
 
 var STORE_KEYS = {
   events: 'cc_events_v1',
@@ -760,7 +761,7 @@ var icsState = null;
 var lightboxState = null;
 var toastTimer = null;
 var connectWatchdog = null;
-var calAnim = ''; /* 달력 월 전환 애니메이션 방향: '' | 'next' | 'prev' */
+var carouselBusy = false; /* v1.2.1 — 3-패널 캐러셀이 스냅 이동 중인지 */
 
 function safeGet(key) {
   try { return localStorage.getItem(key); } catch (e) { return null; }
@@ -1233,15 +1234,22 @@ function htmlWeek(week, month, today, maxLanes, fixed) {
   return html;
 }
 
-function htmlCalendarView(today) {
-  var y = state.cursor.y, m = state.cursor.m;
+/* v1.2.1 — 한 달 치 달력 카드(주 6개 고정·레이아웃 재사용). 이전/다음 달 패널에도 그대로 쓴다 */
+function htmlMonthCard(y, m, today) {
   var fixed = state.prefs.density !== 'unlimited';
   var weeks = calendarWeeks(y, m);
   var maxLanes = DENSITY[state.prefs.density].maxLanes;
-  var animCls = calAnim ? ' cal-anim-' + calAnim : '';
-  calAnim = '';
   var weeksHtml = '';
   for (var i = 0; i < weeks.length; i++) weeksHtml += htmlWeek(weeks[i], m, today, maxLanes, fixed);
+  return '<div class="cal-card' + (fixed ? ' cal-fixed' : '') + '">' + weeksHtml + '</div>';
+}
+
+function htmlCalendarView(today) {
+  var y = state.cursor.y, m = state.cursor.m;
+  var py = y, pm = m - 1;
+  if (pm < 1) { pm = 12; py -= 1; }
+  var ny = y, nm = m + 1;
+  if (nm > 12) { nm = 1; ny += 1; }
   var monthFirst = y + '-' + pad2(m) + '-01';
   var monthLast = toISO(new Date(y, m, 0));
   var visibleCount = 0;
@@ -1249,7 +1257,13 @@ function htmlCalendarView(today) {
     var e = state.events[j];
     if (passesFilter(e) && e.end >= monthFirst && e.start <= monthLast) visibleCount++;
   }
-  var h = '<div class="cal-wrap"><div class="cal-card' + (fixed ? ' cal-fixed' : '') + animCls + '">' + weeksHtml + '</div>';
+  /* 좌: 이전 달 · 가운데: 이번 달 · 우: 다음 달 — 실제 달력 3장을 나란히 렌더 */
+  var h = '<div class="cal-wrap"><div class="cal-carousel" id="calCarousel">'
+    + '<div class="cal-track" id="calTrack">'
+    + '<div class="cal-panel prev" aria-hidden="true" inert>' + htmlMonthCard(py, pm, today) + '</div>'
+    + '<div class="cal-panel center">' + htmlMonthCard(y, m, today) + '</div>'
+    + '<div class="cal-panel next" aria-hidden="true" inert>' + htmlMonthCard(ny, nm, today) + '</div>'
+    + '</div></div>';
   if (visibleCount === 0) {
     h += '<div class="cal-hint"><span class="hint-dot">i</span><span>이 달에는 보여 줄 일정이 없어요. <b>+</b> 버튼으로 일정을 추가하거나, 설정 → 데이터에서 샘플을 다시 채워 보세요.</span></div>';
   } else if (state.prefs.cat !== 'all' || state.prefs.author !== 'all') {
@@ -1574,7 +1588,8 @@ function completeDrop(mode, id, targetISO) {
 }
 
 function dateFromPoint(x, y) {
-  var cells = document.querySelectorAll('.cal-wrap .day-bg[data-date]');
+  /* v1.2.1 — 3-패널 중 가운데(현재 달) 패널의 날짜 칸만 판정 */
+  var cells = document.querySelectorAll('.cal-wrap .cal-panel.center .day-bg[data-date]');
   for (var i = 0; i < cells.length; i++) {
     var r = cells[i].getBoundingClientRect();
     if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) return cells[i].getAttribute('data-date');
@@ -1629,7 +1644,7 @@ function updateDropTarget(x, y) {
   clearDropHighlight();
   dragState.targetISO = iso;
   if (iso) {
-    var cell = document.querySelector('.cal-wrap .day-bg[data-date="' + iso + '"]');
+    var cell = document.querySelector('.cal-wrap .cal-panel.center .day-bg[data-date="' + iso + '"]');
     if (cell) cell.classList.add('drop-target');
   }
 }
@@ -1637,11 +1652,11 @@ function updateDropTarget(x, y) {
 function startDrag(id, x, y) {
   var ev = findEvent(id);
   if (!ev) return;
-  var el = document.querySelector('.cal-wrap .ev[data-id="' + id + '"]');
+  var el = document.querySelector('.cal-wrap .cal-panel.center .ev[data-id="' + id + '"]');
   if (!el) return;
   try { if (navigator.vibrate) navigator.vibrate(25); } catch (err) {}
   /* 여러 주에 걸친 연속 일정은 달력에 그려진 모든 바를 흐리게 */
-  var bars = document.querySelectorAll('.cal-wrap .ev[data-id="' + id + '"]');
+  var bars = document.querySelectorAll('.cal-wrap .cal-panel.center .ev[data-id="' + id + '"]');
   for (var i = 0; i < bars.length; i++) bars[i].classList.add('ev-dragging');
   var ghost = makeGhost(ev, el);
   dragState = { id: id, el: el, ghost: ghost, targetISO: '' };
@@ -1932,7 +1947,7 @@ function render() {
   renderView();
   renderTabbar();
   renderFab();
-  if (state.view === 'calendar') fitCalendarBarTitles();
+  if (state.view === 'calendar') { carouselBusy = false; fitCalendarBarTitles(); }
 }
 
 /* v1.2 — 좁은 1칸 일정 바에서도 제목이 말줄임표 없이 끝까지 보이도록
@@ -2712,27 +2727,57 @@ function currentMonth() {
 }
 
 function shiftMonth(delta, animate) {
+  /* v1.2.1 — < > 버튼도 3-패널 캐러셀을 같은 곡선으로 스르르 슬라이드한 뒤 중앙 재정렬 */
+  if (animate && state.view === 'calendar') {
+    var track = document.getElementById('calTrack');
+    if (track) {
+      if (carouselBusy) return;
+      if (prefersReducedMotion()) { commitMonthShift(delta); return; }
+      snapCarousel(track, delta);
+      return;
+    }
+  }
+  commitMonthShift(delta);
+}
+
+/* state.cursor를 delta만큼 옮기고 달력 화면을 다시 그린다 (캐러셀 중앙 재정렬 포함) */
+function commitMonthShift(delta) {
   var m = state.cursor.m + delta, y = state.cursor.y;
   if (m < 1) { m = 12; y -= 1; } else if (m > 12) { m = 1; y += 1; }
   state.cursor = { y: y, m: m };
-  calAnim = animate ? (delta > 0 ? 'next' : 'prev') : '';
   var view = document.getElementById('view');
   if (view) view.scrollTop = 0;
   render();
 }
 
 /* ============================================================
-   달력 좌우 스와이프 (다음 달 / 이전 달)
-   - 달력 뷰(.cal-wrap)에서만, 한 손가락으로
-   - 왼쪽 스와이프(dx < -55) → 다음 달, 오른쪽 스와이프(dx > 55) → 이전 달
-   - 세로 스크롤이 우세하면(|dy| > |dx|*0.85) 무시
+   달력 좌우 스와이프 — 3-패널 수평 캐러셀 (v1.2.1)
+   - 왼쪽: 이전 달 | 가운데: 이번 달 | 오른쪽: 다음 달
+   - 가로 드래그: transition:none + translateX(calc(-33.3333% + dx))로 손가락 1:1 추적
+   - 손을 떼면 폭의 22% 초과 또는 빠른 플릭(> 0.35px/ms)이면 스르르 감속 스냅
+     (cubic-bezier(0.22, 1, 0.36, 1), 300ms) → transitionend 후 state 갱신 + 중앙 3-패널 재렌더
+   - 임계치 미달이면 제자리(가운데)로 부드럽게 복귀
+   - 세로 스크롤 우세(|dy| > |dx|*0.9)면 캐러셀 잠금
+   - 롱프레스 드래그(dragState)가 활성된 동안에는 캐러셀 완전 비활성 (onSwipeMove가 먼저 return)
    - 스와이프 직후 300ms 동안의 유령 click 무시
    ============================================================ */
-var SWIPE_MIN_X = 55;
-var SWIPE_DIR_RATIO = 0.85;
+var SWIPE_MIN_X = 8;
+var SWIPE_DIR_X_RATIO = 1.1;      /* 가로 우세: |dx| > |dy| * 1.1 */
+var SWIPE_DIR_Y_RATIO = 0.9;      /* 세로 우세: |dy| > |dx| * 0.9 */
 var SWIPE_GUARD_MS = 300;
+var CAROUSEL_EASE = 'cubic-bezier(0.22, 1, 0.36, 1)';
+var CAROUSEL_MS = 300;
+var CAROUSEL_FALLBACK_MS = 380;   /* transitionend 누락 대비 안전 타이머 */
+var CAROUSEL_BASE_PCT = -33.3333; /* 가운데 패널 = 트랙(300%)의 -33.3333% */
+var CAROUSEL_FLICK_VX = 0.35;     /* px/ms */
+var CAROUSEL_TOUCH_RATIO = 0.22;  /* 폭의 22% 넘게 끌면 넘김 (390px → 약 83px) */
 var swipeState = null;
 var swipeGuardUntil = 0;
+
+function prefersReducedMotion() {
+  try { return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); }
+  catch (e) { return false; }
+}
 
 function isSwipeBlocked(t) {
   if (!t || !t.closest) return true;
@@ -2744,17 +2789,64 @@ function isSwipeBlocked(t) {
   return false;
 }
 
+/* 캐러셀 트랙을 delta 패널만큼 스르르 감속 스냅 (0이면 가운데로 복귀) */
+function snapCarousel(track, delta) {
+  if (!track || !track.parentNode) return;
+  if (prefersReducedMotion()) {
+    if (delta) commitMonthShift(delta);
+    else resetCarouselTrack(track);
+    return;
+  }
+  carouselBusy = true;
+  var targetPct = delta > 0 ? -66.6667 : (delta < 0 ? 0 : CAROUSEL_BASE_PCT); /* +1 → 다음 패널, -1 → 이전 패널, 0 → 가운데 복귀 */
+  var done = false;
+  var timer = null;
+  var finish = function (e) {
+    if (e && e.target !== track) return;
+    if (done) return;
+    done = true;
+    track.removeEventListener('transitionend', finish);
+    if (timer) clearTimeout(timer);
+    if (!track.parentNode) {
+      /* 끝나기 전에 화면이 다시 그려졌으면 정리만 — 새 트랙이 있으면 그쪽 상태는 건드리지 않는다 */
+      if (!document.getElementById('calTrack')) carouselBusy = false;
+      return;
+    }
+    if (delta) {
+      commitMonthShift(delta);       /* render()가 carouselBusy 초기화 + 중앙 3-패널로 재정렬 */
+    } else {
+      carouselBusy = false;
+      resetCarouselTrack(track);
+    }
+  };
+  track.style.transition = 'transform ' + CAROUSEL_MS + 'ms ' + CAROUSEL_EASE;
+  void track.offsetWidth;            /* 현재(끌고 있는) 위치에서 출발하도록 리플로우 */
+  track.style.transform = 'translate3d(' + targetPct + '%, 0, 0)';
+  track.addEventListener('transitionend', finish);
+  timer = setTimeout(finish, CAROUSEL_FALLBACK_MS);
+}
+
+function resetCarouselTrack(track) {
+  if (!track) return;
+  track.style.transition = 'none';
+  track.style.transform = 'translate3d(' + CAROUSEL_BASE_PCT + '%, 0, 0)';
+  requestAnimationFrame(function () {
+    if (track && track.style) { track.style.transition = ''; track.style.transform = ''; }
+  });
+}
+
 function onSwipeStart(ev) {
   cancelLongPress();
   if (dragState) finishDrag('', true);
   swipeState = null;
-  if (state.view !== 'calendar') return;
+  if (state.view !== 'calendar' || carouselBusy) return;
   if (!ev.touches || ev.touches.length !== 1) return;
   if (isSwipeBlocked(ev.target)) return;
   var t = ev.touches[0];
-  swipeState = { x0: t.clientX, y0: t.clientY, locked: '' };
+  var pn = (window.performance && performance.now) ? performance.now() : Date.now();
+  swipeState = { x0: t.clientX, y0: t.clientY, t0: pn, locked: '', dx: 0, width: 0, track: null, samples: [] };
   /* v1.2: 일정 바를 350ms 이상 누르고 있으면 드래그 앤 드롭 시작 */
-  var evEl = (ev.target && ev.target.closest) ? ev.target.closest('.cal-wrap .ev') : null;
+  var evEl = (ev.target && ev.target.closest) ? ev.target.closest('.cal-wrap .cal-panel.center .ev') : null;
   if (evEl) {
     var id = evEl.getAttribute('data-id');
     if (id) {
@@ -2777,7 +2869,7 @@ function onSwipeStart(ev) {
 
 function onSwipeMove(ev) {
   if (dragState) {
-    /* 드래그 중: 페이지 스크롤 · 월 스와이프를 막고 고스트/타깃을 갱신 */
+    /* 롱프레스 드래그 중: 페이지 스크롤 · 캐러셀 월 스와이프를 막고 고스트/타깃을 갱신 */
     if (ev.cancelable) ev.preventDefault();
     var dt = (ev.touches && ev.touches[0]) ? ev.touches[0] : null;
     if (dt) {
@@ -2787,19 +2879,47 @@ function onSwipeMove(ev) {
     return;
   }
   if (!swipeState) return;
-  if (!ev.touches || ev.touches.length !== 1) { swipeState = null; cancelLongPress(); return; }
+  if (!ev.touches || ev.touches.length !== 1) {
+    if (swipeState.locked === 'x' && swipeState.track) snapCarousel(swipeState.track, 0);
+    swipeState = null; cancelLongPress(); return;
+  }
   var t = ev.touches[0];
   if (longPressState) {
     var ldx = t.clientX - longPressState.x0, ldy = t.clientY - longPressState.y0;
     if (Math.abs(ldx) > LONG_PRESS_MOVE_PX || Math.abs(ldy) > LONG_PRESS_MOVE_PX) cancelLongPress();
   }
-  if (swipeState.locked) return;
+  if (swipeState.locked === 'y') return;
   var dx = t.clientX - swipeState.x0;
   var dy = t.clientY - swipeState.y0;
   var adx = Math.abs(dx), ady = Math.abs(dy);
-  if (adx < 8 && ady < 8) return;
-  /* 한 번 세로가 우세해지면 스크롤로 고정해 달이 넘어가지 않게 한다 */
-  swipeState.locked = (ady > adx * SWIPE_DIR_RATIO) ? 'y' : 'x';
+  if (!swipeState.locked) {
+    if (adx < SWIPE_MIN_X && ady < SWIPE_MIN_X) return;
+    /* 한 번 세로가 우세해지면 스크롤로 고정해 달이 넘어가지 않게 한다 */
+    if (ady > adx * SWIPE_DIR_Y_RATIO) { swipeState.locked = 'y'; return; }
+    /* 가로가 뚜렷하게 우세할 때만 캐러셀 추적 시작 (롱프레스 타이머는 취소) */
+    if (adx > ady * SWIPE_DIR_X_RATIO && adx > SWIPE_MIN_X) {
+      var car = document.querySelector('.cal-wrap .cal-carousel');
+      var track = document.getElementById('calTrack');
+      if (!car || !track) { swipeState.locked = 'y'; return; }
+      cancelLongPress();
+      swipeState.locked = 'x';
+      swipeState.track = track;
+      swipeState.width = car.clientWidth || window.innerWidth;
+      track.style.transition = 'none';   /* 드래그 중엔 손가락을 1:1 추적 */
+    } else {
+      return; /* 아직 방향 미정 — 다음 move에서 판정 */
+    }
+  }
+  if (swipeState.locked === 'x') {
+    if (ev.cancelable) ev.preventDefault();
+    swipeState.dx = dx;
+    var now = (window.performance && performance.now) ? performance.now() : Date.now();
+    swipeState.samples.push({ x: dx, t: now });
+    while (swipeState.samples.length > 1 && now - swipeState.samples[0].t > 120) swipeState.samples.shift();
+    if (swipeState.track) {
+      swipeState.track.style.transform = 'translate3d(calc(' + CAROUSEL_BASE_PCT + '% + ' + dx + 'px), 0, 0)';
+    }
+  }
 }
 
 function onSwipeEnd(ev) {
@@ -2819,20 +2939,36 @@ function onSwipeEnd(ev) {
   var st = swipeState;
   swipeState = null;
   if (state.view !== 'calendar') return;
+  if (st.locked !== 'x') return;      /* 탭이거나 세로 스크롤 */
   var t = (ev.changedTouches && ev.changedTouches[0]) ? ev.changedTouches[0] : null;
-  if (!t) return;
-  var dx = t.clientX - st.x0;
-  var dy = t.clientY - st.y0;
-  if (st.locked === 'y') return;
-  if (Math.abs(dy) > Math.abs(dx) * SWIPE_DIR_RATIO) return;
-  if (Math.abs(dx) < SWIPE_MIN_X) return;
+  var dx = t ? (t.clientX - st.x0) : st.dx;
   swipeGuardUntil = Date.now() + SWIPE_GUARD_MS;
-  shiftMonth(dx < 0 ? 1 : -1, true);
+  var width = st.width || 320;
+  /* 최근 120ms 움직임으로 플릭 속도(px/ms) 계산 · 손을 떼기 직전 멈칫했으면 플릭 아님
+     move 이벤트가 한 번뿐인 아주 빠른 플릭은 터치 시작점 기준 평균 속도로 판정 */
+  var vx = 0;
+  var nowT = (window.performance && performance.now) ? performance.now() : Date.now();
+  if (st.samples.length >= 2) {
+    var last = st.samples[st.samples.length - 1];
+    if (nowT - last.t <= 80) {
+      var first = st.samples[0];
+      if (last.t > first.t) vx = (last.x - first.x) / (last.t - first.t);
+    }
+  } else if (st.samples.length === 1) {
+    var span = nowT - st.t0;
+    if (span > 0 && nowT - st.samples[0].t <= 80) vx = st.samples[0].x / span;
+  }
+  var passed = Math.abs(dx) > width * CAROUSEL_TOUCH_RATIO || Math.abs(vx) > CAROUSEL_FLICK_VX;
+  var delta = passed ? (dx < 0 ? 1 : -1) : 0;
+  try { if (window.__CC__) window.__CC__.lastSwipe = { dx: dx, vx: vx, passed: passed, delta: delta, samples: st.samples.length, width: width }; } catch (e) {}
+  if (!st.track) { if (delta) commitMonthShift(delta); return; }
+  snapCarousel(st.track, delta);
 }
 
 function onSwipeCancel() {
   cancelLongPress();
   if (dragState) { swipeState = null; finishDrag('', true); return; }
+  if (swipeState && swipeState.locked === 'x' && swipeState.track) snapCarousel(swipeState.track, 0);
   swipeState = null;
 }
 

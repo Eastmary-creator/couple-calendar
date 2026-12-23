@@ -213,7 +213,7 @@
     .sync-brief-hint{ flex:none; font-size:.66rem; font-weight:800; color:var(--accent); white-space:nowrap; }
     .sync-brief.connected{ border-color:rgba(34,197,94,.4); }
     .sync-brief.error{ border-color:rgba(239,68,68,.45); }
-    /* v1.2.5 — 개발자 설정 (기본 접힘 details, 백업 · Firebase · 초기화) */
+    /* v1.2.5 — 개발자 설정 (기본 접힘 details, 백업 · Firebase · 변경 알림 · 초기화) */
     .dev-panel{ background:var(--surface); border:1px solid var(--border); border-radius:1.05rem; margin-bottom:.75rem; overflow:hidden; }
     .dev-panel > summary{ list-style:none; display:flex; align-items:center; gap:.6rem; padding:.8rem .9rem; cursor:pointer; user-select:none; -webkit-tap-highlight-color:transparent; }
     .dev-panel > summary::-webkit-details-marker{ display:none; }
@@ -436,7 +436,7 @@
    - 모든 데이터는 localStorage에 자동 저장, 설정 시 Firestore와 동기화
    ============================================================ */
 
-var APP_VERSION = '1.2.5';
+var APP_VERSION = '1.2.6';
 
 var STORE_KEYS = {
   events: 'cc_events_v1',
@@ -1495,21 +1495,19 @@ function htmlSettings() {
 
   h += '<div class="set-card"><h2 class="set-title">내 이름 (변경 알림 기준)</h2>'
     + segHtml('set-my-author', [['sanghoon', '상훈'], ['jaehee', '재희']], p.myAuthor === 'jaehee' ? 'jaehee' : 'sanghoon')
-    + '<p class="set-desc">이 기기에서 추가·수정·삭제한 일정은 이 이름으로 기록돼요. 상대방 변경 알림(APK v1.3+)에서 내 변경은 알리지 않도록 거를 때 씁니다.</p></div>';
+    + '<p class="set-desc">이 기기에서 추가·수정·삭제한 일정은 이 이름으로 기록돼요. 상대방 일정 알림(APK v1.3+)에서 내 변경은 알리지 않도록 거를 때 씁니다.</p></div>';
 
   var hasWidgetHook = (typeof window !== 'undefined' && window.AndroidWidget && typeof window.AndroidWidget.openSettings === 'function');
-  h += '<div class="set-card"><h2 class="set-title">상대방 변경 알림</h2>'
-    + '<p class="set-desc" style="margin-top:0">상대방 일정 변경 알림 (APK v1.3+ · 약 15분 주기)<br>APK를 설치하면 상대방이 일정·D-Day를 추가·수정·삭제할 때 상단 알림으로 알려줘요. 웹 브라우저만으로는 알림이 오지 않아요.</p>'
-    + '</div>';
   h += '<div class="set-card"><h2 class="set-title">정보</h2><p class="set-desc" style="margin-top:0">커플 달력 v' + APP_VERSION + ' · 광고 없음<br>일정은 이 기기와 (연결 시) 내 Firebase에만 저장돼요.</p>'
     + (hasWidgetHook ? '<div class="btn-row" style="margin-top:.6rem"><button type="button" class="btn sm block" data-action="open-widget-settings">🧩 위젯 설정 열기</button></div>' : '')
     + '</div>';
 
   /* v1.2.5 — 🛠️ 개발자 설정 (기본 접힘): 백업 · 가져오기 · 초기화 + Firebase 실시간 동기화.
+     v1.2.6 — 상대방 변경 알림 카드도 개발자 설정 안으로 이동 (평소 설정 화면에는 노출하지 않음).
      기존 카드의 DOM ID·data-action·텍스트는 그대로 두어 sync.js 와 기존 핸들러가 100% 호환됩니다. */
   h += '<details id="devPanel" class="dev-panel"' + (devSettingsOpen ? ' open' : '') + '>'
     + '<summary>'
-    + '<span class="dev-summary-main"><span class="dev-title">🛠️ 개발자 설정</span><span class="dev-sub">백업 · Firebase 연결 · 초기화</span></span>'
+    + '<span class="dev-summary-main"><span class="dev-title">🛠️ 개발자 설정</span><span class="dev-sub">백업 · Firebase · 변경 알림 · 초기화</span></span>'
     + '<span class="dev-chev" aria-hidden="true">' + ICONS.chevR + '</span>'
     + '</summary>'
     + '<div class="dev-body">'
@@ -1543,6 +1541,9 @@ function htmlSettings() {
     + '<li>⚙️ 프로젝트 설정 → 내 앱 → <b>웹 앱 추가</b> → firebaseConfig 복사</li>'
     + '<li>위에 firebaseConfig 붙여넣기 + 방 코드 정하기 → <b>연결</b> → 상대 폰도 같은 값으로 연결</li>'
     + '</ol><p>방 코드를 아는 사람만 이 방 데이터를 읽고 쓸 수 있어요. 자세한 설명과 주의사항은 README.md에 있어요.</p></details>'
+    + '</div>'
+    + '<div class="set-card"><h2 class="set-title">상대방 변경 알림</h2>'
+    + '<p class="set-desc" style="margin-top:0">상대방 일정 변경 알림 (APK v1.3+ · 약 15분 주기)<br>APK를 설치하면 상대방이 일정·D-Day를 추가·수정·삭제할 때 상단 알림으로 알려줘요. 웹 브라우저만으로는 알림이 오지 않아요.</p>'
     + '</div>'
     + '</div>'
     + '</details>';

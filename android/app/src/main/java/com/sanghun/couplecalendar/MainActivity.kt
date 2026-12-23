@@ -63,7 +63,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     private lateinit var webView: WebView
-    private lateinit var statusText: TextView
     private var fileCallback: ValueCallback<Array<Uri>>? = null
     private var pageLoaded = false
     private var pendingAdd = false
@@ -101,11 +100,7 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
 
-        statusText = findViewById(R.id.top_status)
         webView = findViewById(R.id.web_view)
-
-        findViewById<TextView>(R.id.btn_widget_settings).setOnClickListener { showWidgetSettingsDialog() }
-        findViewById<TextView>(R.id.btn_reload_web).setOnClickListener { webView.reload() }
 
         setupWebView()
         setupBackHandling()
@@ -151,7 +146,7 @@ class MainActivity : AppCompatActivity() {
         s.setSupportZoom(false)
         s.builtInZoomControls = false
         s.displayZoomControls = false
-        s.userAgentString = s.userAgentString + " CoupleCalendarAndroid/1.0"
+        s.userAgentString = s.userAgentString + " CoupleCalendarAndroid/1.2.0"
         webView.overScrollMode = View.OVER_SCROLL_NEVER
         val dark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
             Configuration.UI_MODE_NIGHT_YES
@@ -277,12 +272,17 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updateStatus() {
-        statusText.text = statusLine()
         dialogStatus?.text = statusLine()
     }
 
     /** 웹 앱 localStorage를 읽어 위젯 캐시/설정으로 전달하는 JS 브릿지. */
     inner class StorageBridge {
+        /** 웹 앱 설정 화면의 '위젯 설정 열기' 버튼 → 네이티브 위젯 설정 다이얼로그. */
+        @JavascriptInterface
+        fun openSettings() {
+            runOnUiThread { showWidgetSettingsDialog() }
+        }
+
         @JavascriptInterface
         fun postStorage(payload: String) {
             try {

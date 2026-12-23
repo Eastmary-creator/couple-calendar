@@ -1,0 +1,120 @@
+package com.sanghun.couplecalendar
+
+import org.json.JSONArray
+import org.json.JSONObject
+
+data class CalEvent(
+    val id: String,
+    val title: String,
+    val start: String,
+    val end: String,
+    val allDay: Boolean,
+    val startTime: String,
+    val endTime: String,
+    val category: String,
+    val author: String,
+    val memo: String
+)
+
+object Models {
+    private val VALID_CATS = setOf("work", "personal", "love", "friend")
+    private val ISO_RE = Regex("^\\d{4}-\\d{2}-\\d{2}$")
+
+    fun isValidIso(s: String): Boolean = ISO_RE.matches(s)
+
+    /** 웹 앱 localStorage(cc_events_v1)의 일정 배열을 읽는다. */
+    fun parseLocalEvents(json: String?): List<CalEvent> {
+        val out = ArrayList<CalEvent>()
+        if (json.isNullOrBlank()) return out
+        try {
+            val arr = JSONArray(json)
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val e = fromJsonObject(o, o.optString("id", "ev_$i")) ?: continue
+                out.add(e)
+            }
+        } catch (_: Exception) {
+        }
+        return out
+    }
+
+    private fun fromJsonObject(o: JSONObject, fallbackId: String): CalEvent? {
+        val title = o.optString("title", "")
+        val start = o.optString("start", "")
+        if (title.isBlank() || !isValidIso(start)) return null
+        var end = o.optString("end", "")
+        if (!isValidIso(end) || end < start) end = start
+        val allDay = o.optBoolean("allDay", false)
+        val cat = o.optString("category", "personal").let { if (it in VALID_CATS) it else "personal" }
+        val id = o.optString("id", "").ifBlank { fallbackId }
+        return CalEvent(
+            id = id,
+            title = title,
+            start = start,
+            end = end,
+            allDay = allDay,
+            startTime = if (allDay) "" else o.optString("startTime", ""),
+            endTime = if (allDay) "" else o.optString("endTime", ""),
+            category = cat,
+            author = o.optString("author", ""),
+            memo = o.optString("memo", "")
+        )
+    }
+
+    /** Firestore REST list 응답(coupleCalendars/{room}/items)에서 kind=event 문서만 읽는다. */
+    fun parseFirestoreEvents(response: JSONObject): List<CalEvent> {
+        val out = ArrayList<CalEvent>()
+        val docs = response.optJSONArray("documents") ?: return out
+        for (i in 0 until docs.length()) {
+            val doc = docs.optJSONObject(i) ?: continue
+            val fields = doc.optJSONObject("fields") ?: continue
+            if (fsStr(fields, "kind") != "event") continue
+            val name = doc.optString("name", "")
+            val id = name.substringAfterLast('/').ifBlank { "ev_$i" }
+            val title = fsStr(fields, "title")
+            val start = fsStr(fields, "start")
+            if (title.isBlank() || !isValidIso(start)) continue
+            var end = fsStr(fields, "end")
+            if (!isValidIso(end) || end < start) end = start
+            val allDay = fields.optJSONObject("allDay")?.optBoolean("booleanValue", false) ?: false
+            val cat = fsStr(fields, "category").let { if (it in VALID_CATS) it else "personal" }
+            out.add(
+                CalEvent(
+                    id = id,
+                    title = title,
+                    start = start,
+                    end = end,
+                    allDay = allDay,
+                    startTime = if (allDay) "" else fsStr(fields, "startTime"),
+                    endTime = if (allDay) "" else fsStr(fields, "endTime"),
+                    category = cat,
+                    author = fsStr(fields, "author"),
+                    memo = fsStr(fields, "memo")
+                )
+            )
+        }
+        return out
+    }
+
+    private fun fsStr(fields: JSONObject, key: String): String =
+        fields.optJSONObject(key)?.optString("stringValue", "") ?: ""
+
+    fun toCacheJson(list: List<CalEvent>): String {
+        val arr = JSONArray()
+        for (e in list) {
+            val o = JSONObject()
+            o.put("id", e.id)
+            o.put("title", e.title)
+            o.put("start", e.start)
+            o.put("end", e.end)
+            o.put("allDay", e.allDay)
+            o.put("startTime", e.startTime)
+            o.put("endTime", e.endTime)
+            o.put("category", e.category)
+            o.put("author", e.author)
+            o.put("memo", e.memo)
+            arr.put(o)
+        }
+        return arr.toString()
+    }
+}

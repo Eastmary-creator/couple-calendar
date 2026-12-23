@@ -1,0 +1,10 @@
+# Local Firebase config (never commit)
+.firebase-config.json
+
+# Android build output
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/.idea/
+*.iml

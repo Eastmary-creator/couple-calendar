@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="accent">#F45B84</color>
+    <color name="page_bg">#FFFFFF</color>
+    <color name="topbar_bg">#FFFFFF</color>
+    <color name="topbar_text">#23252E</color>
+    <color name="topbar_sub">#8B8F9B</color>
+    <color name="status_bar">#FFFFFF</color>
+    <color name="ic_launcher_bg">#A563E5</color>
+</resources>

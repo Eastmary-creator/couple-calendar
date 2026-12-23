@@ -69,7 +69,20 @@ object WidgetRenderer {
     private const val HEADER_DP = 32f
     private const val PAD_X_DP = 6f
     private const val PAD_Y_DP = 4f
-    private const val MAX_BITMAP_AREA = 260_000f
+
+    // 픽셀 상한: RGB_565(2바이트/px)로 약 1,180×1,180(≈2.8MB)까지 — 폴드 큰 위젯에서도 1:1 네이티브 해상도.
+    // Binder/RemoteViews 한도 초과·OOM이 나면 아래 배율로 단계적으로 폴백한다.
+    private const val MAX_BITMAP_AREA = 1_400_000f
+    private val FALLBACK_BITMAP_AREAS = floatArrayOf(MAX_BITMAP_AREA, 900_000f, 450_000f)
+
+    // 글자 가독성(dp)
+    private const val WEEKDAY_TEXT_DP = 11f
+    private const val WEEKDAY_HEIGHT_DP = 17f
+    private const val MIN_LANE_DP = 10f
+    private const val MAX_LANE_DP = 16f
+    private const val BAR_TEXT_MAX_DP = 10.8f
+    private const val BAR_TEXT_MIN_DP = 6.2f
+    private const val DAY_TEXT_MAX_DP = 13f
 
     private val LIGHT = Palette(
         bg = Color.parseColor("#FFFFFF"),
@@ -121,13 +134,19 @@ object WidgetRenderer {
     }
 
     fun updateWidget(context: Context, appWidgetId: Int) {
-        try {
-            val mgr = AppWidgetManager.getInstance(context)
-            val views = buildViews(context, appWidgetId, mgr)
-            mgr.updateAppWidget(appWidgetId, views)
-        } catch (t: Throwable) {
-            Log.w(TAG, "updateWidget($appWidgetId) failed", t)
+        var lastError: Throwable? = null
+        for (areaCap in FALLBACK_BITMAP_AREAS) {
+            try {
+                val mgr = AppWidgetManager.getInstance(context)
+                val views = buildViews(context, appWidgetId, mgr, areaCap)
+                mgr.updateAppWidget(appWidgetId, views)
+                return
+            } catch (t: Throwable) {
+                lastError = t
+                Log.w(TAG, "updateWidget($appWidgetId) failed (cap=$areaCap px)", t)
+            }
         }
+        Log.w(TAG, "updateWidget($appWidgetId) gave up after ${FALLBACK_BITMAP_AREAS.size} attempts", lastError)
     }
 
     private fun resolveDark(context: Context): Boolean {
@@ -139,7 +158,9 @@ object WidgetRenderer {
         }
     }
 
-    private fun buildViews(context: Context, appWidgetId: Int, mgr: AppWidgetManager): RemoteViews {
+    private fun buildViews(
+        context: Context, appWidgetId: Int, mgr: AppWidgetManager, maxAreaPx: Float
+    ): RemoteViews {
         val dark = resolveDark(context)
         val pal = if (dark) DARK else LIGHT
         val density = context.resources.displayMetrics.density
@@ -168,7 +189,7 @@ object WidgetRenderer {
         val imgHdp = (heightDp - PAD_Y_DP * 2 - HEADER_DP).coerceAtLeast(60f)
         var scale = density
         val areaPx = imgWdp * imgHdp * scale * scale
-        if (areaPx > MAX_BITMAP_AREA) scale *= sqrt(MAX_BITMAP_AREA / areaPx)
+        if (areaPx > maxAreaPx) scale *= sqrt(maxAreaPx / areaPx)
         val wPx = (imgWdp * scale).toInt().coerceAtLeast(140)
         val hPx = (imgHdp * scale).toInt().coerceAtLeast(90)
 
@@ -230,7 +251,7 @@ object WidgetRenderer {
         pal: Palette,
         hint: String?
     ): Bitmap {
-        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.RGB_565)
         val c = Canvas(bmp)
         c.drawColor(pal.bg)
         val wf = w.toFloat()
@@ -238,12 +259,12 @@ object WidgetRenderer {
 
         // 요일 헤더
         val weekdays = arrayOf("일", "월", "화", "수", "목", "금", "토")
-        val wdPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        val wdPaint = textPaint().apply {
+            typeface = Typeface.create("sans-serif", Typeface.BOLD)
             textAlign = Paint.Align.CENTER
-            textSize = 9.5f * scale
+            textSize = WEEKDAY_TEXT_DP * scale
         }
-        val wdH = min(15f * scale, h * 0.1f)
+        val wdH = min(WEEKDAY_HEIGHT_DP * scale, h * 0.11f)
         val colW = wf / 7f
         val wdBaseline = wdH * 0.5f - (wdPaint.ascent() + wdPaint.descent()) / 2f
         for (i in 0 until 7) {
@@ -261,19 +282,31 @@ object WidgetRenderer {
 
         val gridPaint = Paint().apply {
             color = pal.grid
-            strokeWidth = maxOf(1f, 0.5f * scale)
+            strokeWidth = maxOf(1f, 0.6f * scale)
         }
         val cellFill = Paint().apply { color = pal.outMonthBg }
-        val todayCircle = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = pal.todayBg }
-        val dayPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
-        val barPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        val todayCircle = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = pal.todayBg
+            isFilterBitmap = false
+        }
+        val dayPaint = textPaint().apply { textAlign = Paint.Align.CENTER }
+        val dayBold = Typeface.DEFAULT_BOLD
+        val dayMedium = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        val barPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            isFilterBitmap = false
+        }
         val barTextPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.WHITE
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            typeface = Typeface.DEFAULT_BOLD
+            isSubpixelText = true
+            isLinearText = true
+            isFilterBitmap = false
+            hinting = Paint.HINTING_ON
         }
-        val hiddenPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        val hiddenPaint = textPaint().apply {
             color = pal.subText
             textAlign = Paint.Align.RIGHT
+            typeface = dayMedium
         }
 
         // 이번 달이 아닌 칸 배경
@@ -297,8 +330,9 @@ object WidgetRenderer {
             c.drawLine(0f, y, wf, y, gridPaint)
         }
 
-        val minLaneH = 8.6f * scale
-        val gapX = 1.5f * scale
+        val minLaneH = MIN_LANE_DP * scale
+        val maxLaneH = MAX_LANE_DP * scale
+        val gapX = 1.6f * scale
 
         for (r in 0 until rows) {
             val week = weeks[r]
@@ -306,9 +340,9 @@ object WidgetRenderer {
             val ws = week[0]
             val we = week[6]
 
-            val dayNumH = (rowH * 0.24f).coerceIn(11f * scale, 14f * scale).coerceAtMost(rowH * 0.44f)
+            val dayNumH = (rowH * 0.27f).coerceIn(13f * scale, 17f * scale).coerceAtMost(rowH * 0.42f)
 
-            // 레인 높이·개수 계산
+            // 레인 높이·개수 계산: 그 주에 실제로 쓰는 레인 수에 맞춰 바를 크게·균형 있게
             val prelim = layoutWeek(ws, we, week, events, 99)
             val availFull = (rowH - dayNumH).coerceAtLeast(0f)
             val fitNoExtra = floor(availFull / minLaneH).toInt()
@@ -317,7 +351,8 @@ object WidgetRenderer {
             val extraH = if (willHide) minLaneH * 0.95f else 0f
             val avail = (availFull - extraH).coerceAtLeast(0f)
             val laneCap = min(floor(avail / minLaneH).toInt(), maxLanesSetting).coerceAtLeast(0)
-            val laneH = if (laneCap > 0) min(avail / laneCap, 14f * scale) else 0f
+            val visibleLanes = min(prelim.totalLanes, laneCap)
+            val laneH = if (visibleLanes > 0) min(avail / visibleLanes, maxLaneH) else 0f
             val layout = layoutWeek(ws, we, week, events, laneCap)
 
             // 날짜 숫자
@@ -327,10 +362,14 @@ object WidgetRenderer {
                 val isToday = d == today
                 val cx = col * colW + colW / 2f
                 val cy = rowTop + dayNumH / 2f
-                val radius = min(dayNumH * 0.43f, colW * 0.26f)
+                val radius = min(dayNumH * 0.46f, colW * 0.26f)
                 if (isToday) c.drawCircle(cx, cy, radius, todayCircle)
-                dayPaint.textSize = min(min(dayNumH * 0.68f, 11.5f * scale), colW * 0.42f)
-                dayPaint.typeface = Typeface.create("sans-serif", if (isToday) Typeface.BOLD else Typeface.NORMAL)
+                dayPaint.textSize = min(min(dayNumH * 0.70f, DAY_TEXT_MAX_DP * scale), colW * 0.44f)
+                dayPaint.typeface = when {
+                    isToday -> dayBold
+                    inMonth -> dayMedium
+                    else -> Typeface.DEFAULT
+                }
                 dayPaint.color = when {
                     isToday -> pal.todayText
                     !inMonth -> withAlpha(
@@ -338,7 +377,7 @@ object WidgetRenderer {
                             0 -> pal.sunday
                             6 -> pal.saturday
                             else -> pal.text
-                        }, 0.38f
+                        }, 0.40f
                     )
                     col == 0 -> pal.sunday
                     col == 6 -> pal.saturday
@@ -349,11 +388,13 @@ object WidgetRenderer {
             }
 
             // 일정 바
-            val laneGap = if (laneH > 0f) maxOf(1f, laneH * 0.14f) else 0f
+            val laneGap = if (laneH > 0f) maxOf(0.8f * scale, laneH * 0.11f) else 0f
             val barH = if (laneH > 0f) laneH - laneGap * 2f else 0f
             if (barH > 2f) {
                 val barsTop = rowTop + dayNumH
-                barTextPaint.textSize = min(barH * 0.80f, 10f * scale).coerceAtLeast(5.5f * scale)
+                barTextPaint.textSize = min(barH * 0.84f, BAR_TEXT_MAX_DP * scale)
+                    .coerceAtLeast(BAR_TEXT_MIN_DP * scale)
+                barTextPaint.setShadowLayer(0.9f * scale, 0f, 0.45f * scale, 0x70000000)
                 for (bar in layout.bars) {
                     if (bar.lane >= laneCap) continue
                     val x1 = if (bar.contL) bar.c1 * colW else bar.c1 * colW + gapX
@@ -366,13 +407,13 @@ object WidgetRenderer {
                         val d = week[ci]
                         d.year == ym.year && d.monthValue == ym.monthValue
                     }
-                    barPaint.color = withAlpha(color, if (spanInMonth) 1f else 0.42f)
-                    val rad = barH * 0.36f
+                    barPaint.color = withAlpha(color, if (spanInMonth) 1f else 0.58f)
+                    val rad = barH * 0.34f
                     c.drawRoundRect(RectF(x1, y1, x2, y2), rad, rad, barPaint)
                     if (bar.contL) c.drawRect(x1, y1, x1 + rad, y2, barPaint)
                     if (bar.contR) c.drawRect(x2 - rad, y1, x2, y2, barPaint)
 
-                    val pad = 3.2f * scale
+                    val pad = 3.4f * scale
                     val maxTextW = (x2 - x1) - pad * 2f
                     if (maxTextW > 7f * scale) {
                         val showTime = !bar.ev.allDay && bar.ev.startTime.isNotBlank() &&
@@ -390,7 +431,7 @@ object WidgetRenderer {
 
             // 넘친 일정 "+N"
             if (willHide && extraH > 0f) {
-                hiddenPaint.textSize = min(extraH * 0.72f, 8.5f * scale).coerceAtLeast(5f * scale)
+                hiddenPaint.textSize = min(extraH * 0.74f, 9.5f * scale).coerceAtLeast(5.5f * scale)
                 for (col in 0 until 7) {
                     val n = layout.hidden[col]
                     if (n > 0) {
@@ -403,10 +444,10 @@ object WidgetRenderer {
         }
 
         if (hint != null) {
-            val hp = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            val hp = textPaint().apply {
                 color = pal.subText
                 textAlign = Paint.Align.CENTER
-                textSize = min(10f * scale, wf / 18f)
+                textSize = min(11f * scale, wf / 16f)
             }
             val tw = hp.measureText(hint)
             val baseY = hf - 8f * scale
@@ -419,6 +460,14 @@ object WidgetRenderer {
             c.drawText(hint, wf / 2f, baseY, hp)
         }
         return bmp
+    }
+
+    /** 선명한 글자용 기본 페인트: 안티앨리어스·서브픽셀·힌팅 켜고 비트맵 필터링은 끈다. */
+    private fun textPaint(): Paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        isSubpixelText = true
+        isLinearText = true
+        isFilterBitmap = false
+        hinting = Paint.HINTING_ON
     }
 
     private fun parseDate(iso: String): LocalDate? = try {

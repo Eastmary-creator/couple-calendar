@@ -16,7 +16,8 @@ data class CalEvent(
     val memo: String
 )
 
-/** coupleCalendars/{room}/activity/{logId} — 상대방 변경 알림용 활동 로그 1건 (v1.3.0) */
+/** coupleCalendars/{room}/activity/{logId} — 상대방 변경 알림용 활동 로그 1건 (v1.3.0)
+ *  v1.3.2 — detail: 선택 필드(수정 요약, 예: "날짜 1/12→1/13 · 시간 14:00→16:00"). 기존 로그에는 없으므로 기본값 "". */
 data class ActivityLog(
     val id: String,
     val ts: Long,
@@ -27,7 +28,8 @@ data class ActivityLog(
     val endDate: String,
     val author: String,
     val actorName: String,
-    val actorDeviceId: String
+    val actorDeviceId: String,
+    val detail: String = ""
 )
 
 object Models {

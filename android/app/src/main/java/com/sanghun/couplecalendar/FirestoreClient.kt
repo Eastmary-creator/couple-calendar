@@ -180,7 +180,8 @@ object FirestoreClient {
             endDate = fsStr(fields, "endDate"),
             author = fsStr(fields, "author"),
             actorName = fsStr(fields, "actorName"),
-            actorDeviceId = fsStr(fields, "actorDeviceId")
+            actorDeviceId = fsStr(fields, "actorDeviceId"),
+            detail = fsStr(fields, "detail")   // v1.3.2 — 없으면 ""
         )
     }
 

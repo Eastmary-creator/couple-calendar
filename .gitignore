@@ -1,6 +1,10 @@
 # Local Firebase config (never commit)
 .firebase-config.json
 
+# Signing keystores (never commit — CI Secrets / local keys folder only)
+*.jks
+*.keystore
+
 # Android build output
 android/.gradle/
 android/build/

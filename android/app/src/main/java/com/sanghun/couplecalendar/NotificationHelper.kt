@@ -1,6 +1,7 @@
 package com.sanghun.couplecalendar
 
 import android.Manifest
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -16,6 +17,11 @@ import java.util.Locale
 
 /**
  * v1.3.0 — 상대방 일정 변경 알림.
+ * v1.3.2 — 알림 상세화.
+ *  · 1건: 제목 "재희님이 일정을 수정했어요", 본문 "[수정] 1/12 · 근로복지관" + 변경 요약(detail) 둘째 줄 (BigTextStyle)
+ *  · 2건 이상: 제목 "재희님이 일정 3건을 변경했어요"(작성자 여럿이면 "일정 3건이 변경됐어요"),
+ *              접힌 줄 "추가 1 · 삭제 2 (펼쳐서 모두 보기)",
+ *              펼친 본문 InboxStyle — 변경 항목을 최신순 한 줄씩(최대 7줄, 초과 시 마지막 줄 "...외 N건 더 변경됨")
  * 채널 couple_calendar_changes (IMPORTANCE_DEFAULT · 소리·진동 ON) 하나만 사용합니다.
  */
 object NotificationHelper {
@@ -23,6 +29,9 @@ object NotificationHelper {
     const val CHANNEL_NAME = "상대방 일정 변경 알림"
     private const val NOTIFY_ID_CHANGE = 31001
     private const val NOTIFY_ID_TEST = 31002
+
+    /** InboxStyle 최대 줄 수 7 = 항목 6줄 + (초과 시) 마지막 "...외 N건 더 변경됨" 1줄 */
+    private const val INBOX_MAX_LINES = 7
 
     fun ensureChannel(context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -57,31 +66,53 @@ object NotificationHelper {
         if (!hasPermission(context)) return
         ensureChannel(context)
         val sorted = logs.sortedBy { it.ts }
-        val title: String
-        val body: String
         if (sorted.size == 1) {
             val log = sorted[0]
-            title = "상대방 일정 변경"
-            val msg = singleMessage(log)
-            val line = if (log.action == "bulk_import") "" else eventLine(log)
-            body = if (line.isNotBlank()) msg + "\n" + line else msg
+            val title = singleMessage(log)
+            val top = singleTopLine(log)
+            val detail = log.detail.trim()
+            val body = if (detail.isNotEmpty() && log.action != "bulk_import") "$top\n$detail" else top
+            postBigText(context, NOTIFY_ID_CHANGE, title, body)
         } else {
-            title = "일정 ${totalCount(sorted)}건이 변경됐어요"
-            body = summaryBody(sorted)
+            val total = totalCount(sorted)
+            val title = multiTitle(sorted, total)
+            val summary = summaryCounts(sorted)
+            val collapsed = if (summary.isNotBlank()) "$summary (펼쳐서 모두 보기)" else "펼쳐서 모두 보기"
+            postInbox(context, NOTIFY_ID_CHANGE, title, collapsed, summary, inboxLines(sorted))
         }
-        post(context, NOTIFY_ID_CHANGE, title, body)
     }
 
+    /** 테스트 알림 — 실제 다건 알림과 같은 InboxStyle로 예시 3건을 보여 줍니다(테스트 문구 유지). */
     fun showTest(context: Context) {
         if (!hasPermission(context)) return
         ensureChannel(context)
-        post(
-            context, NOTIFY_ID_TEST, "상대방 일정 변경",
-            "테스트 알림이에요 · 재희님이 일정을 추가했어요\n12/25 · 크리스마스 데이트"
+        val now = System.currentTimeMillis()
+        val sample = listOf(
+            ActivityLog(
+                id = "test_1", ts = now - 3000, kind = "event", action = "delete",
+                title = "치과 예약", date = "2026-12-24", endDate = "",
+                author = "jaehee", actorName = "재희", actorDeviceId = "test"
+            ),
+            ActivityLog(
+                id = "test_2", ts = now - 2000, kind = "event", action = "update",
+                title = "연말 회식", date = "2026-12-26", endDate = "",
+                author = "jaehee", actorName = "재희", actorDeviceId = "test",
+                detail = "시간 18:00→19:00"
+            ),
+            ActivityLog(
+                id = "test_3", ts = now - 1000, kind = "event", action = "add",
+                title = "크리스마스 데이트", date = "2026-12-25", endDate = "",
+                author = "jaehee", actorName = "재희", actorDeviceId = "test"
+            )
         )
+        val total = totalCount(sample)
+        val title = "테스트 · " + multiTitle(sample, total)
+        val summary = "테스트 · " + summaryCounts(sample)
+        val collapsed = "$summary (펼쳐서 모두 보기)"
+        postInbox(context, NOTIFY_ID_TEST, title, collapsed, summary, inboxLines(sample))
     }
 
-    private fun post(context: Context, id: Int, title: String, body: String) {
+    private fun baseBuilder(context: Context, id: Int, title: String): NotificationCompat.Builder {
         val intent = Intent(context, MainActivity::class.java).apply {
             action = "couplecal://open/changes"
             addFlags(
@@ -94,15 +125,37 @@ object NotificationHelper {
             context, id, intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        val n = NotificationCompat.Builder(context, CHANNEL_ID)
+        return NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notify_calendar)
             .setContentTitle(title)
-            .setContentText(body.replace('\n', ' '))
-            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setAutoCancel(true)
             .setContentIntent(pi)
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+    }
+
+    private fun postBigText(context: Context, id: Int, title: String, body: String) {
+        val n = baseBuilder(context, id, title)
+            .setContentText(body.replace('\n', ' '))
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .build()
+        notify(context, id, n)
+    }
+
+    private fun postInbox(
+        context: Context, id: Int, title: String, collapsed: String, summary: String, lines: List<String>
+    ) {
+        val style = NotificationCompat.InboxStyle()
+            .setBigContentTitle(title)
+        if (summary.isNotBlank()) style.setSummaryText(summary)
+        for (line in lines) style.addLine(line)
+        val n = baseBuilder(context, id, title)
+            .setContentText(collapsed)
+            .setStyle(style)
+            .build()
+        notify(context, id, n)
+    }
+
+    private fun notify(context: Context, id: Int, n: Notification) {
         try {
             NotificationManagerCompat.from(context).notify(id, n)
         } catch (_: SecurityException) {
@@ -120,6 +173,7 @@ object NotificationHelper {
         else -> "변경했어요"
     }
 
+    /** 1건 제목: "재희님이 일정을 수정했어요" (D-Day면 "D-Day를 ...") */
     private fun singleMessage(log: ActivityLog): String {
         val actor = actorOf(log)
         return when (log.action) {
@@ -155,12 +209,87 @@ object NotificationHelper {
         }
     }
 
-    /** 1건 알림 본문 둘째 줄: "12/25 · 크리스마스 데이트" */
-    private fun eventLine(log: ActivityLog): String {
+    /** 1건 본문 첫 줄: "[수정] 1/12 · 근로복지관" / "[가져오기] 일정 3건 가져오기" */
+    private fun singleTopLine(log: ActivityLog): String {
+        val tag = when (log.action) {
+            "add" -> "[추가]"
+            "update" -> "[수정]"
+            "delete" -> "[삭제]"
+            "bulk_import" -> "[가져오기]"
+            else -> "[변경]"
+        }
+        val t = log.title.trim()
+        if (log.action == "bulk_import") {
+            return if (t.isEmpty()) tag else "$tag $t"
+        }
+        val d = dateLabel(log)
+        val item = when {
+            d.isNotEmpty() && t.isNotEmpty() -> "$d · $t"
+            d.isNotEmpty() -> d
+            else -> t
+        }
+        return if (item.isEmpty()) tag else "$tag $item"
+    }
+
+    /** 2건 이상 제목: 단일 작성자면 "재희님이 일정 3건을 변경했어요", 여러 작성자면 "일정 3건이 변경됐어요" */
+    private fun multiTitle(sorted: List<ActivityLog>, total: Int): String {
+        val actors = sorted.map { actorOf(it) }.distinct()
+        return if (actors.size == 1) {
+            "${actors[0]}님이 일정 ${total}건을 변경했어요"
+        } else {
+            "일정 ${total}건이 변경됐어요"
+        }
+    }
+
+    /** 접힌 1줄·요약 문구: "추가 1 · 삭제 2" (실제 건수가 있는 항목만) */
+    private fun summaryCounts(logs: List<ActivityLog>): String {
+        val (adds, updates, deletes) = counts(logs)
+        val parts = ArrayList<String>()
+        if (adds > 0) parts.add("추가 $adds")
+        if (updates > 0) parts.add("수정 $updates")
+        if (deletes > 0) parts.add("삭제 $deletes")
+        return parts.joinToString(" · ")
+    }
+
+    /** 펼친 InboxStyle 줄들 — 최신순, 최대 7줄(7건 초과 시 6건 + "...외 N건 더 변경됨") */
+    private fun inboxLines(logsAsc: List<ActivityLog>): List<String> {
+        val desc = logsAsc.sortedByDescending { it.ts }
+        val multiActor = desc.map { actorOf(it) }.distinct().size > 1
+        val overflow = desc.size > INBOX_MAX_LINES
+        val shown = if (overflow) desc.take(INBOX_MAX_LINES - 1) else desc
+        val out = ArrayList<String>()
+        for (log in shown) out.add(inboxLine(log, multiActor))
+        if (overflow) out.add("...외 ${desc.size - (INBOX_MAX_LINES - 1)}건 더 변경됨")
+        return out
+    }
+
+    private fun inboxLine(log: ActivityLog, showActor: Boolean): String {
+        val prefix = if (showActor) "(${actorOf(log)}) " else ""
+        return when (log.action) {
+            "bulk_import" -> {
+                val t = log.title.trim()
+                if (t.isEmpty()) prefix + "📥 [가져오기]"
+                else prefix + "📥 [가져오기] $t"
+            }
+            "add" -> prefix + "➕ [추가] " + itemText(log)
+            "update" -> {
+                val d = log.detail.trim()
+                prefix + "✏️ [수정] " + itemText(log) + if (d.isNotEmpty()) " · $d" else ""
+            }
+            "delete" -> prefix + "🗑️ [삭제] " + itemText(log)
+            else -> {
+                val d = log.detail.trim()
+                prefix + "✏️ [변경] " + itemText(log) + if (d.isNotEmpty()) " · $d" else ""
+            }
+        }
+    }
+
+    /** InboxStyle 줄의 항목 부분: "1/12 근로복지관" */
+    private fun itemText(log: ActivityLog): String {
         val d = dateLabel(log)
         val t = log.title.trim()
         return when {
-            d.isNotEmpty() && t.isNotEmpty() -> "$d · $t"
+            d.isNotEmpty() && t.isNotEmpty() -> "$d $t"
             d.isNotEmpty() -> d
             else -> t
         }
@@ -186,26 +315,5 @@ object NotificationHelper {
     private fun totalCount(logs: List<ActivityLog>): Int {
         val (a, u, d) = counts(logs)
         return (a + u + d).coerceAtLeast(logs.size)
-    }
-
-    /** 2건 이상 요약: "추가 1 · 수정 2 — 최근: 12/25 크리스마스 데이트" */
-    private fun summaryBody(logs: List<ActivityLog>): String {
-        val (adds, updates, deletes) = counts(logs)
-        val parts = ArrayList<String>()
-        if (adds > 0) parts.add("추가 $adds")
-        if (updates > 0) parts.add("수정 $updates")
-        if (deletes > 0) parts.add("삭제 $deletes")
-        var body = parts.joinToString(" · ")
-        val recent = logs.maxByOrNull { it.ts }
-        if (recent != null) {
-            val d = dateLabel(recent)
-            val t = if (recent.action == "bulk_import") "" else recent.title.trim()
-            val tail = listOf(d, t).filter { it.isNotBlank() }.joinToString(" ")
-            if (tail.isNotBlank()) {
-                if (body.isNotBlank()) body += " — "
-                body += "최근: $tail"
-            }
-        }
-        return body
     }
 }

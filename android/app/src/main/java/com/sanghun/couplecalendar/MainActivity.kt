@@ -169,7 +169,7 @@ class MainActivity : AppCompatActivity() {
         s.setSupportZoom(false)
         s.builtInZoomControls = false
         s.displayZoomControls = false
-        s.userAgentString = s.userAgentString + " CoupleCalendarAndroid/1.3.1"
+        s.userAgentString = s.userAgentString + " CoupleCalendarAndroid/1.3.2"
         webView.overScrollMode = View.OVER_SCROLL_NEVER
         val dark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
             Configuration.UI_MODE_NIGHT_YES

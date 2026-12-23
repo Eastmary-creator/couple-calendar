@@ -99,7 +99,15 @@
 
     /* ---------- 월간 달력 ---------- */
     .cal-wrap{ padding:0 .45rem; }
-    .cal-card{ background:var(--surface); border:1px solid var(--border); border-radius:1.05rem; overflow:hidden; box-shadow:var(--shadow); }
+    .cal-card{ background:var(--surface); border:1px solid var(--border); border-radius:1.05rem; overflow:hidden; box-shadow:var(--shadow); touch-action:pan-y; }
+    /* 좌우 스와이프로 달을 넘길 때의 짧은 슬라이드+페이드 */
+    @keyframes calInNext{ from{ transform:translateX(9%); opacity:.25; } to{ transform:translateX(0); opacity:1; } }
+    @keyframes calInPrev{ from{ transform:translateX(-9%); opacity:.25; } to{ transform:translateX(0); opacity:1; } }
+    .cal-card.cal-anim-next{ animation:calInNext .2s cubic-bezier(.22,.75,.3,1); }
+    .cal-card.cal-anim-prev{ animation:calInPrev .2s cubic-bezier(.22,.75,.3,1); }
+    @media (prefers-reduced-motion: reduce){
+      .cal-card.cal-anim-next, .cal-card.cal-anim-prev{ animation:none; }
+    }
     .week{ border-bottom:1px solid var(--border); }
     .week:last-child{ border-bottom:none; }
     .week-inner{ display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); position:relative; }
@@ -352,7 +360,7 @@
    - 모든 데이터는 localStorage에 자동 저장, 설정 시 Firestore와 동기화
    ============================================================ */
 
-var APP_VERSION = '1.1.0';
+var APP_VERSION = '1.1.1';
 
 var STORE_KEYS = {
   events: 'cc_events_v1',
@@ -723,6 +731,7 @@ var icsState = null;
 var lightboxState = null;
 var toastTimer = null;
 var connectWatchdog = null;
+var calAnim = ''; /* 달력 월 전환 애니메이션 방향: '' | 'next' | 'prev' */
 
 function safeGet(key) {
   try { return localStorage.getItem(key); } catch (e) { return null; }
@@ -1175,6 +1184,8 @@ function htmlCalendarView(today) {
   var y = state.cursor.y, m = state.cursor.m;
   var weeks = monthWeeks(y, m);
   var maxLanes = DENSITY[state.prefs.density].maxLanes;
+  var animCls = calAnim ? ' cal-anim-' + calAnim : '';
+  calAnim = '';
   var weeksHtml = '';
   for (var i = 0; i < weeks.length; i++) weeksHtml += htmlWeek(weeks[i], m, today, maxLanes);
   var first = weeks[0][0], last = weeks[weeks.length - 1][6];
@@ -1183,7 +1194,7 @@ function htmlCalendarView(today) {
     var e = state.events[j];
     if (passesFilter(e) && e.end >= first && e.start <= last) visibleCount++;
   }
-  var h = '<div class="cal-wrap"><div class="cal-card">' + weeksHtml + '</div>';
+  var h = '<div class="cal-wrap"><div class="cal-card' + animCls + '">' + weeksHtml + '</div>';
   if (visibleCount === 0) {
     h += '<div class="cal-hint"><span class="hint-dot">i</span><span>이 달에는 보여 줄 일정이 없어요. <b>+</b> 버튼으로 일정을 추가하거나, 설정 → 데이터에서 샘플을 다시 채워 보세요.</span></div>';
   } else if (state.prefs.cat !== 'all' || state.prefs.author !== 'all') {
@@ -2429,13 +2440,79 @@ function currentMonth() {
   return { y: parseInt(t.slice(0, 4), 10), m: parseInt(t.slice(5, 7), 10) };
 }
 
-function shiftMonth(delta) {
+function shiftMonth(delta, animate) {
   var m = state.cursor.m + delta, y = state.cursor.y;
   if (m < 1) { m = 12; y -= 1; } else if (m > 12) { m = 1; y += 1; }
   state.cursor = { y: y, m: m };
+  calAnim = animate ? (delta > 0 ? 'next' : 'prev') : '';
   var view = document.getElementById('view');
   if (view) view.scrollTop = 0;
   render();
+}
+
+/* ============================================================
+   달력 좌우 스와이프 (다음 달 / 이전 달)
+   - 달력 뷰(.cal-wrap)에서만, 한 손가락으로
+   - 왼쪽 스와이프(dx < -55) → 다음 달, 오른쪽 스와이프(dx > 55) → 이전 달
+   - 세로 스크롤이 우세하면(|dy| > |dx|*0.85) 무시
+   - 스와이프 직후 300ms 동안의 유령 click 무시
+   ============================================================ */
+var SWIPE_MIN_X = 55;
+var SWIPE_DIR_RATIO = 0.85;
+var SWIPE_GUARD_MS = 300;
+var swipeState = null;
+var swipeGuardUntil = 0;
+
+function isSwipeBlocked(t) {
+  if (!t || !t.closest) return true;
+  if (t.closest('#sheet, #lightbox, #overlay, #appbar, #tabbar, #fab, input, textarea, select, [contenteditable="true"]')) return true;
+  /* 모달/시트가 열려 있으면 무시 */
+  if (document.querySelector('#sheet.open, #overlay.open, #lightbox.open')) return true;
+  /* 달력 화면 영역 안에서만 동작 */
+  if (!t.closest('.cal-wrap')) return true;
+  return false;
+}
+
+function onSwipeStart(ev) {
+  swipeState = null;
+  if (state.view !== 'calendar') return;
+  if (!ev.touches || ev.touches.length !== 1) return;
+  if (isSwipeBlocked(ev.target)) return;
+  var t = ev.touches[0];
+  swipeState = { x0: t.clientX, y0: t.clientY, locked: '' };
+}
+
+function onSwipeMove(ev) {
+  if (!swipeState) return;
+  if (!ev.touches || ev.touches.length !== 1) { swipeState = null; return; }
+  var t = ev.touches[0];
+  if (swipeState.locked) return;
+  var dx = t.clientX - swipeState.x0;
+  var dy = t.clientY - swipeState.y0;
+  var adx = Math.abs(dx), ady = Math.abs(dy);
+  if (adx < 8 && ady < 8) return;
+  /* 한 번 세로가 우세해지면 스크롤로 고정해 달이 넘어가지 않게 한다 */
+  swipeState.locked = (ady > adx * SWIPE_DIR_RATIO) ? 'y' : 'x';
+}
+
+function onSwipeEnd(ev) {
+  if (!swipeState) return;
+  var st = swipeState;
+  swipeState = null;
+  if (state.view !== 'calendar') return;
+  var t = (ev.changedTouches && ev.changedTouches[0]) ? ev.changedTouches[0] : null;
+  if (!t) return;
+  var dx = t.clientX - st.x0;
+  var dy = t.clientY - st.y0;
+  if (st.locked === 'y') return;
+  if (Math.abs(dy) > Math.abs(dx) * SWIPE_DIR_RATIO) return;
+  if (Math.abs(dx) < SWIPE_MIN_X) return;
+  swipeGuardUntil = Date.now() + SWIPE_GUARD_MS;
+  shiftMonth(dx < 0 ? 1 : -1, true);
+}
+
+function onSwipeCancel() {
+  swipeState = null;
 }
 
 function goToday() {
@@ -2468,10 +2545,12 @@ function onClick(ev) {
   if (t.id === 'lightbox') { closeLightbox(); return; }
   var el = t.closest('[data-action]');
   if (!el) return;
+  /* 스와이프 직후 짧은 시간 동안의 유령 click은 무시 (날짜 상세 시트 오열 방지) */
+  if (Date.now() < swipeGuardUntil && t.closest('#view')) return;
   var action = el.getAttribute('data-action');
   switch (action) {
-    case 'prev-month': shiftMonth(-1); break;
-    case 'next-month': shiftMonth(1); break;
+    case 'prev-month': shiftMonth(-1, true); break;
+    case 'next-month': shiftMonth(1, true); break;
     case 'go-today': goToday(); break;
     case 'toggle-theme': toggleTheme(); break;
     case 'chip-cat':
@@ -2598,6 +2677,13 @@ function bindEvents() {
   document.addEventListener('click', onClick);
   document.addEventListener('change', onChange);
   document.addEventListener('input', onInput);
+  var viewEl = document.getElementById('view');
+  if (viewEl && viewEl.addEventListener) {
+    viewEl.addEventListener('touchstart', onSwipeStart, { passive: true });
+    viewEl.addEventListener('touchmove', onSwipeMove, { passive: true });
+    viewEl.addEventListener('touchend', onSwipeEnd, { passive: true });
+    viewEl.addEventListener('touchcancel', onSwipeCancel, { passive: true });
+  }
   document.addEventListener('keydown', function (ev) {
     if (ev.key === 'Escape') {
       if (lightboxState) closeLightbox();

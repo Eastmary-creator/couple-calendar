@@ -445,8 +445,8 @@
    - 모든 데이터는 localStorage에 자동 저장, 설정 시 Firestore와 동기화
    ============================================================ */
 
-var APP_VERSION = '1.2.7';
-var APP_UPDATED_AT = '2026.12.23 16:18'; /* v1.2.7 — 설정 하단 크레딧 '최근 업데이트' 표시 (KST) */
+var APP_VERSION = '1.2.8';
+var APP_UPDATED_AT = '2026.12.24 08:25'; /* v1.2.8 — 일정 변경 요약(detail) 기록 (KST) */
 
 var STORE_KEYS = {
   events: 'cc_events_v1',
@@ -1679,10 +1679,11 @@ function completeDrop(mode, id, targetISO) {
   closeSheet();
   if (mode === 'move') {
     if (targetISO === e.start) { toast('이미 그 날짜에 있어요'); return; }
+    var prevEv = eventDetailSnapshot(e);
     e.start = targetISO; e.end = newEnd;
     saveEvents();
     syncUpsert(remoteEventDoc(e));
-    logActivity({ kind: 'event', action: 'update', title: e.title, date: e.start, endDate: e.end, author: e.author });
+    logActivity({ kind: 'event', action: 'update', title: e.title, date: e.start, endDate: e.end, author: e.author, detail: diffEventDetail(prevEv, e) });
     render();
     toast('📅 이동했어요 · ' + fmtRange(e));
   } else {
@@ -1695,7 +1696,7 @@ function completeDrop(mode, id, targetISO) {
     state.events.push(copy);
     saveEvents();
     syncUpsert(remoteEventDoc(copy));
-    logActivity({ kind: 'event', action: 'add', title: copy.title, date: copy.start, endDate: copy.end, author: copy.author });
+    logActivity({ kind: 'event', action: 'add', title: copy.title, date: copy.start, endDate: copy.end, author: copy.author, detail: detailTimeRange(copy) });
     render();
     toast('📋 복사했어요 · ' + fmtRange(copy));
   }
@@ -2283,6 +2284,99 @@ function syncRemove(id) {
   try { sync.remove(id); } catch (e) {}
 }
 
+/* v1.2.8 — 일정 변경 요약(detail): 이전 항목과 새 항목을 비교해
+   "날짜 1/12→1/13 · 시간 14:00→16:00" 같은 짧은 한국어 요약을 만듭니다(최대 100자). */
+function detailTrim(v) { return String(v == null ? '' : v).trim(); }
+function detailMd(iso) {
+  if (!isValidISO(iso)) return '';
+  var d = parseISO(iso);
+  return (d.getMonth() + 1) + '/' + d.getDate();
+}
+function detailRange(ev) {
+  if (!ev) return '';
+  var s = detailMd(ev.start);
+  if (!s) return '';
+  var e = detailMd(ev.end);
+  return (e && e !== s) ? (s + '~' + e) : s;
+}
+/* 추가/삭제 알림용 시간 요약: "14:00~16:00" (종일·시간 없음이면 "") */
+function detailTimeRange(ev) {
+  if (!ev || ev.allDay) return '';
+  var st = detailTrim(ev.startTime), et = detailTrim(ev.endTime);
+  if (st && et) return st + '~' + et;
+  return st || et || '';
+}
+function eventDetailSnapshot(ev) {
+  if (!ev) return null;
+  return {
+    title: ev.title || '', start: ev.start || '', end: ev.end || '',
+    allDay: !!ev.allDay, startTime: ev.startTime || '', endTime: ev.endTime || '',
+    category: ev.category || '', author: ev.author || '',
+    memo: ev.memo || '', place: ev.place || '', food: ev.food || '', review: ev.review || '',
+    photos: normalizePhotos(ev.photos).slice()
+  };
+}
+function clipDetail(parts) {
+  if (!parts || !parts.length) return '';
+  var joined = parts.slice(0, 3).join(' · ');
+  return joined.length > 100 ? joined.slice(0, 99) + '…' : joined;
+}
+function diffEventDetail(prev, next) {
+  if (!prev || !next) return '';
+  var p = eventDetailSnapshot(prev), n = eventDetailSnapshot(next);
+  var parts = [];
+  if (detailTrim(p.title) !== detailTrim(n.title)) {
+    parts.push('제목 "' + detailTrim(p.title) + '"→"' + detailTrim(n.title) + '"');
+  }
+  var pr = detailRange(p), nr = detailRange(n);
+  if (pr !== nr) parts.push('날짜 ' + (pr || '없음') + '→' + (nr || '없음'));
+  if (p.allDay !== n.allDay) {
+    parts.push('시간 ' + (p.allDay ? '종일' : (detailTimeRange(p) || '없음')) + '→' + (n.allDay ? '종일' : (detailTimeRange(n) || '없음')));
+  } else if (!p.allDay) {
+    var pst = detailTrim(p.startTime), nst = detailTrim(n.startTime);
+    var pet = detailTrim(p.endTime), net = detailTrim(n.endTime);
+    if (pst !== nst) parts.push('시간 ' + (pst || '없음') + '→' + (nst || '없음'));
+    else if (pet !== net) parts.push('종료 ' + (pet || '없음') + '→' + (net || '없음'));
+  }
+  if (p.category !== n.category) {
+    var pc = CATS[p.category] ? CATS[p.category].label : p.category;
+    var nc = CATS[n.category] ? CATS[n.category].label : n.category;
+    parts.push('분류 ' + pc + '→' + nc);
+  }
+  if (p.author !== n.author) {
+    var pa = AUTHORS[p.author] ? AUTHORS[p.author].label : p.author;
+    var na = AUTHORS[n.author] ? AUTHORS[n.author].label : n.author;
+    parts.push('작성자 ' + pa + '→' + na);
+  }
+  if (detailTrim(p.memo) !== detailTrim(n.memo)) parts.push('메모 수정');
+  if (detailTrim(p.place) !== detailTrim(n.place)) parts.push('장소 변경');
+  if (detailTrim(p.food) !== detailTrim(n.food)) parts.push('음식 변경');
+  if (detailTrim(p.review) !== detailTrim(n.review)) parts.push('후기 변경');
+  if (p.photos.length !== n.photos.length) {
+    var delta = n.photos.length - p.photos.length;
+    parts.push('사진 ' + (delta > 0 ? '+' : '') + delta + '장');
+  } else if (p.photos.join('|') !== n.photos.join('|')) {
+    parts.push('사진 변경');
+  }
+  return clipDetail(parts);
+}
+function diffDdayDetail(prev, next) {
+  if (!prev || !next) return '';
+  var parts = [];
+  var pt = detailTrim(prev.title), nt = detailTrim(next.title);
+  if (pt !== nt) parts.push('제목 "' + pt + '"→"' + nt + '"');
+  var pd = detailMd(prev.date), nd = detailMd(next.date);
+  if (pd !== nd) parts.push('날짜 ' + (pd || '없음') + '→' + (nd || '없음'));
+  if (!!prev.yearly !== !!next.yearly) parts.push(!!next.yearly ? '매년 반복 켬' : '매년 반복 끔');
+  if (detailTrim(prev.note) !== detailTrim(next.note)) parts.push('메모 수정');
+  if ((prev.category || '') !== (next.category || '')) {
+    var pc = CATS[prev.category] ? CATS[prev.category].label : prev.category;
+    var nc = CATS[next.category] ? CATS[next.category].label : next.category;
+    parts.push('분류 ' + pc + '→' + nc);
+  }
+  return clipDetail(parts);
+}
+
 /* v1.2.2 — 상대방 변경 알림용 활동 로그 (coupleCalendars/{room}/activity/{logId}).
    실패해도 본 저장 흐름은 절대 막지 않습니다. */
 function myActorName() {
@@ -2302,6 +2396,10 @@ function logActivity(entry) {
     };
     if (e.date && isValidISO(e.date)) payload.date = e.date;
     if (e.endDate && isValidISO(e.endDate) && e.endDate !== e.date) payload.endDate = e.endDate;
+    if (typeof e.detail === 'string') {
+      var d = e.detail.trim();
+      if (d) payload.detail = d.slice(0, 100);   /* v1.2.8 — 변경 요약(선택, 최대 100자) */
+    }
     sync.logActivity(payload);
   } catch (err) {}
 }
@@ -2493,16 +2591,18 @@ function saveEventFromForm() {
     place: place, food: food, review: review, photos: photos
   };
   if (editorState.icsUid) ev.icsUid = editorState.icsUid;
+  var prevEv = null;
   if (isEdit) {
     for (var i = 0; i < state.events.length; i++) {
-      if (state.events[i].id === ev.id) { state.events[i] = ev; break; }
+      if (state.events[i].id === ev.id) { prevEv = state.events[i]; state.events[i] = ev; break; }
     }
   } else {
     state.events.push(ev);
   }
   var saveOk = saveEvents();
   syncUpsert(remoteEventDoc(ev));
-  logActivity({ kind: 'event', action: isEdit ? 'update' : 'add', title: ev.title, date: ev.start, endDate: ev.end, author: ev.author });
+  var changeDetail = isEdit ? diffEventDetail(prevEv, ev) : detailTimeRange(ev);
+  logActivity({ kind: 'event', action: isEdit ? 'update' : 'add', title: ev.title, date: ev.start, endDate: ev.end, author: ev.author, detail: changeDetail });
   var returnDay = editorState.returnDay;
   closeSheet();
   toast(saveOk ? (isEdit ? '일정을 수정했어요' : '일정을 추가했어요') : quotaToastMsg());
@@ -2518,7 +2618,7 @@ function deleteEventFromForm() {
   state.events = state.events.filter(function (e) { return e.id !== id; });
   saveEvents();
   syncRemove(id);
-  if (target) logActivity({ kind: 'event', action: 'delete', title: target.title, date: target.start, endDate: target.end, author: target.author });
+  if (target) logActivity({ kind: 'event', action: 'delete', title: target.title, date: target.start, endDate: target.end, author: target.author, detail: detailTimeRange(target) });
   var returnDay = editorState.returnDay;
   closeSheet();
   toast('일정을 삭제했어요');
@@ -2537,7 +2637,7 @@ function deleteEventFromDaySheet(id, fromISO) {
   state.events = state.events.filter(function (e) { return e.id !== id; });
   saveEvents();
   syncRemove(id);
-  logActivity({ kind: 'event', action: 'delete', title: target.title, date: target.start, endDate: target.end, author: target.author });
+  logActivity({ kind: 'event', action: 'delete', title: target.title, date: target.start, endDate: target.end, author: target.author, detail: detailTimeRange(target) });
   toast('일정을 삭제했어요');
   render();
   var iso = fromISO || ((sheetCtx && sheetCtx.type === 'day') ? sheetCtx.date : null);
@@ -2562,16 +2662,17 @@ function saveDdayFromForm() {
   var note = (document.getElementById('dNote').value || '').trim();
   var isEdit = !!ddayEditorState.id;
   var dd = { id: ddayEditorState.id || uid('dd'), title: title, date: date, yearly: yearly, note: note, category: ddayEditorState.category };
+  var prevDd = null;
   if (isEdit) {
     for (var i = 0; i < state.ddays.length; i++) {
-      if (state.ddays[i].id === dd.id) { state.ddays[i] = dd; break; }
+      if (state.ddays[i].id === dd.id) { prevDd = state.ddays[i]; state.ddays[i] = dd; break; }
     }
   } else {
     state.ddays.push(dd);
   }
   saveDdays();
   syncUpsert(remoteDdayDoc(dd));
-  logActivity({ kind: 'dday', action: isEdit ? 'update' : 'add', title: dd.title, date: dd.date, author: 'both' });
+  logActivity({ kind: 'dday', action: isEdit ? 'update' : 'add', title: dd.title, date: dd.date, author: 'both', detail: isEdit ? diffDdayDetail(prevDd, dd) : '' });
   closeSheet();
   toast(isEdit ? 'D-Day를 수정했어요' : 'D-Day를 추가했어요');
   render();
@@ -3650,7 +3751,11 @@ window.__CC__ = {
   htmlPhotoBlock: htmlPhotoBlock,
   setIcsStateForTest: function (s) { icsState = s; },
   myActorName: myActorName,
-  logActivity: logActivity
+  logActivity: logActivity,
+  diffEventDetail: diffEventDetail,
+  diffDdayDetail: diffDdayDetail,
+  detailTimeRange: detailTimeRange,
+  eventDetailSnapshot: eventDetailSnapshot
 };
 
 /* APK 네이티브 설정 다이얼로그에서 '내 이름'을 바꿀 때 호출하는 훅 (v1.2.2) */

@@ -192,6 +192,9 @@
       };
       if (e.date && ISO_RE.test(String(e.date))) out.date = String(e.date);
       if (e.endDate && ISO_RE.test(String(e.endDate))) out.endDate = String(e.endDate);
+      /* v1.2.8 — 변경 요약(선택, 최대 100자). 예: "날짜 1/12→1/13 · 시간 14:00→16:00". 기존 필드는 그대로. */
+      var detail = String(e.detail == null ? '' : e.detail).trim();
+      if (detail) out.detail = detail.slice(0, 100);
       return out;
     }
 

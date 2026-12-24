@@ -445,8 +445,8 @@
    - 모든 데이터는 localStorage에 자동 저장, 설정 시 Firestore와 동기화
    ============================================================ */
 
-var APP_VERSION = '1.2.8';
-var APP_UPDATED_AT = '2026.12.24 08:25'; /* v1.2.8 — 일정 변경 요약(detail) 기록 (KST) */
+var APP_VERSION = '1.2.9';
+var APP_UPDATED_AT = '2026.12.24 10:22'; /* v1.2.9 — D-Day 첫날 포함 옵션 (KST) */
 
 var STORE_KEYS = {
   events: 'cc_events_v1',
@@ -786,7 +786,7 @@ function seedDdays() {
   var out = [];
   for (var i = 0; i < SEED_DDAYS.length; i++) {
     var d = SEED_DDAYS[i];
-    out.push({ id: d.id, title: d.title, date: d.date, yearly: d.yearly, note: d.note, category: d.category });
+    out.push({ id: d.id, title: d.title, date: d.date, yearly: d.yearly, includeStartDay: d.includeStartDay === true, note: d.note, category: d.category });
   }
   return out;
 }
@@ -880,6 +880,7 @@ function normalizeDday(d) {
     title: String(d.title),
     date: d.date,
     yearly: !!d.yearly,
+    includeStartDay: d.includeStartDay === true,
     note: d.note ? String(d.note) : '',
     category: CATS[d.category] ? d.category : 'love'
   };
@@ -1123,10 +1124,18 @@ function ddayInfo(d, today) {
     years = ty - parseInt(d.date.slice(0, 4), 10);
   }
   var diff = diffDays(today, target);
-  var info = { diff: diff, target: target, years: years, past: diff < 0 };
-  if (diff === 0) { info.label = 'D-DAY'; info.sub = '오늘이에요'; }
+  /* v1.2.9 — 첫날 포함(시작일을 1일로 세기). 기존 항목에는 필드가 없어 false로 동작한다. */
+  var inc = d.includeStartDay === true;
+  var info = { diff: diff, target: target, years: years, past: diff < 0, includeStartDay: inc };
+  if (diff === 0) {
+    if (inc) { info.label = 'D+1'; info.sub = '1일'; }
+    else { info.label = 'D-DAY'; info.sub = '오늘이에요'; }
+  }
   else if (diff > 0) { info.label = 'D-' + diff; info.sub = diff + '일 남음'; }
-  else { info.label = 'D+' + (-diff); info.sub = (-diff) + '일 지났어요'; }
+  else {
+    var count = inc ? (-diff + 1) : (-diff);
+    info.label = 'D+' + count; info.sub = count + '일 지났어요';
+  }
   return info;
 }
 
@@ -1428,6 +1437,7 @@ function htmlDdayCard(d, info) {
   var dObj = parseISO(d.date);
   var meta = dObj.getFullYear() + '.' + pad2(dObj.getMonth() + 1) + '.' + pad2(dObj.getDate()) + ' (' + wdName(dObj) + ')';
   if (d.yearly) meta += ' · 매년' + (info.years > 0 ? ' · ' + info.years + '주년' : '');
+  if (d.includeStartDay) meta += ' · 첫날 포함';
   if (d.note) meta += ' · ' + d.note;
   return '<button type="button" class="dd-card' + (info.past ? ' past' : '') + '" style="--c:' + c + ';--csoft:' + hexA(c, 0.16) + '" data-action="open-dday" data-id="' + esc(d.id) + '">'
     + '<span class="dd-badge"><b>' + esc(info.label) + '</b><small>' + esc(info.sub) + '</small></span>'
@@ -1983,7 +1993,7 @@ function htmlEventEditor(ev, st, dateISO) {
 
 function htmlDdayEditor(dd, st) {
   var isEdit = !!dd;
-  var d = dd || { title: '', date: addDays(todayISO(), 7), yearly: false, note: '', category: st.category };
+  var d = dd || { title: '', date: addDays(todayISO(), 7), yearly: false, includeStartDay: false, note: '', category: st.category };
   var h = '<div class="sheet-grab"></div>'
     + '<div class="sheet-head"><div class="sheet-title">' + (isEdit ? 'D-Day 수정' : '새 D-Day') + '</div>'
     + '<button type="button" class="icon-btn" data-action="sheet-close" aria-label="닫기">' + ICONS.close + '</button></div>'
@@ -1991,6 +2001,7 @@ function htmlDdayEditor(dd, st) {
     + '<input id="dTitle" class="input title-input" type="text" placeholder="예: 도쿄 여행, 우리 기념일" maxlength="60" autocomplete="off" value="' + esc(d.title) + '">'
     + '<div class="row date-row"><label>날짜<input class="input" type="date" id="dDate" value="' + esc(d.date) + '"></label></div>'
     + '<label class="switch-label"><input type="checkbox" id="dYearly"' + (d.yearly ? ' checked' : '') + '><span>매년 반복 (기념일 · 생일)</span></label>'
+    + '<div class="row"><label class="switch-label"><input type="checkbox" id="dIncludeStartDay"' + (d.includeStartDay ? ' checked' : '') + '><span>첫날 포함 (시작일을 1일로 세기)</span></label><span class="hint">켜면 지난 날이 +1 (8/1 시작 → 12/24 D+146)</span></div>'
     + '<div><div class="field-label">카테고리 (색상)</div><div class="pick-row" id="dcatPick">';
   for (var i = 0; i < CAT_ORDER.length; i++) {
     var k = CAT_ORDER[i];
@@ -2271,6 +2282,7 @@ function remoteDdayDoc(d) {
   return {
     id: d.id, kind: 'dday',
     title: d.title, date: d.date, yearly: !!d.yearly,
+    includeStartDay: d.includeStartDay === true,
     note: d.note || '', category: d.category || 'love'
   };
 }
@@ -2368,6 +2380,7 @@ function diffDdayDetail(prev, next) {
   var pd = detailMd(prev.date), nd = detailMd(next.date);
   if (pd !== nd) parts.push('날짜 ' + (pd || '없음') + '→' + (nd || '없음'));
   if (!!prev.yearly !== !!next.yearly) parts.push(!!next.yearly ? '매년 반복 켬' : '매년 반복 끔');
+  if (!!prev.includeStartDay !== !!next.includeStartDay) parts.push(!!next.includeStartDay ? '첫날 포함 켜짐' : '첫날 포함 꺼짐');
   if (detailTrim(prev.note) !== detailTrim(next.note)) parts.push('메모 수정');
   if ((prev.category || '') !== (next.category || '')) {
     var pc = CATS[prev.category] ? CATS[prev.category].label : prev.category;
@@ -2659,9 +2672,10 @@ function saveDdayFromForm() {
   if (!title) { showFormError('이름을 입력해 주세요.'); return; }
   if (!isValidISO(date)) { showFormError('날짜를 골라 주세요.'); return; }
   var yearly = !!document.getElementById('dYearly').checked;
+  var includeStartDay = !!document.getElementById('dIncludeStartDay').checked;
   var note = (document.getElementById('dNote').value || '').trim();
   var isEdit = !!ddayEditorState.id;
-  var dd = { id: ddayEditorState.id || uid('dd'), title: title, date: date, yearly: yearly, note: note, category: ddayEditorState.category };
+  var dd = { id: ddayEditorState.id || uid('dd'), title: title, date: date, yearly: yearly, includeStartDay: includeStartDay, note: note, category: ddayEditorState.category };
   var prevDd = null;
   if (isEdit) {
     for (var i = 0; i < state.ddays.length; i++) {

@@ -16,14 +16,19 @@ import java.time.temporal.ChronoUnit
  *  - diff == 0 → D-DAY / 오늘이에요
  *  - diff > 0  → D-{diff} / {diff}일 남음
  *  - diff < 0  → D+{-diff} / {-diff}일 지났어요
- *  ※ "1일부터 시작"(당일을 D+1로 세는 방식)은 쓰지 않는다. 웹도 다음 날 D+1 이다.
+ *  v1.3.4 — 첫날 포함(includeStartDay == true)이면 시작일을 1일로 센다:
+ *  - diff == 0 → D+1 / 1일
+ *  - diff < 0  → D+{(-diff)+1} / {(-diff)+1}일 지났어요  (예: 2026-08-01 → 2026-12-24 = D+146 / 146일)
+ *  - diff > 0  → 기존과 같음 (D-5 / 5일 남음)
+ *  기존 항목에는 includeStartDay가 없으므로 기본값 false로 이전과 똑같이 동작한다.
  */
 data class DdayInfo(
     val diff: Int,
     val target: LocalDate,
     val targetIso: String,
     val years: Int,
-    val past: Boolean
+    val past: Boolean,
+    val includeStartDay: Boolean = false
 )
 
 /** 위젯 1개(appWidgetId)별 설정. SharedPreferences 에 JSON 문자열로 저장한다. */
@@ -31,7 +36,9 @@ data class DdayWidgetConfig(
     val ddayId: String = "",
     val theme: String = DdayCalc.THEME_DEFAULT,
     val showDate: Boolean = true,
-    val countMode: String = DdayCalc.MODE_DDAY
+    val countMode: String = DdayCalc.MODE_DDAY,
+    /** v1.3.4 — 첫날 포함 덮어쓰기. null이면 D-Day 항목의 includeStartDay 값을 따르고, true/false면 위젯에서 직접 정한다. */
+    val includeStartDay: Boolean? = null
 ) {
     fun normalized(): DdayWidgetConfig = copy(
         theme = if (theme in DdayCalc.THEME_KEYS) theme else DdayCalc.THEME_DEFAULT,
@@ -43,6 +50,7 @@ data class DdayWidgetConfig(
         put("theme", normalized().theme)
         put("showDate", showDate)
         put("countMode", normalized().countMode)
+        includeStartDay?.let { put("includeStartDay", it) }
     }.toString()
 
     companion object {
@@ -54,7 +62,9 @@ data class DdayWidgetConfig(
                     ddayId = o.optString("ddayId", ""),
                     theme = o.optString("theme", DdayCalc.THEME_DEFAULT),
                     showDate = o.optBoolean("showDate", true),
-                    countMode = o.optString("countMode", DdayCalc.MODE_DDAY)
+                    countMode = o.optString("countMode", DdayCalc.MODE_DDAY),
+                    includeStartDay = if (o.has("includeStartDay") && !o.isNull("includeStartDay"))
+                        o.optBoolean("includeStartDay", false) else null
                 ).normalized()
             } catch (_: Exception) {
                 null
@@ -90,7 +100,7 @@ object DdayCalc {
      * 웹 ddayInfo(d, today) 를 그대로 옮긴 계산.
      * 매년 반복에서 2월 29일처럼 그 해에 없는 날짜는 그 달의 마지막 날로 맞춰 계산한다(웹의 비정상 NaN 방지).
      */
-    fun info(d: DdayItem, today: LocalDate): DdayInfo {
+    fun info(d: DdayItem, today: LocalDate, includeStartDay: Boolean? = null): DdayInfo {
         var targetIso = d.date
         var years = 0
         if (d.yearly) {
@@ -106,8 +116,13 @@ object DdayCalc {
         }
         val target = parseDate(targetIso) ?: clampDate(targetIso, today)
         val diff = diffDays(today, target)
-        return DdayInfo(diff = diff, target = target, targetIso = targetIso, years = years, past = diff < 0)
+        val inc = includeStartDay ?: d.includeStartDay
+        return DdayInfo(diff = diff, target = target, targetIso = targetIso, years = years, past = diff < 0, includeStartDay = inc)
     }
+
+    /** v1.3.4 — 위젯 설정(override)이 항목 기본값(includeStartDay)을 덮어쓴 실제 값. */
+    fun effectiveIncludeStartDay(item: DdayItem?, override: Boolean?): Boolean =
+        override ?: (item?.includeStartDay ?: false)
 
     private fun clampDate(iso: String, fallback: LocalDate): LocalDate {
         try {
@@ -128,26 +143,27 @@ object DdayCalc {
      */
     fun countText(info: DdayInfo, mode: String): String {
         val d = info.diff
+        val inc = info.includeStartDay
         return if (mode == MODE_DAYS) {
             when {
-                d == 0 -> "오늘"
+                d == 0 -> if (inc) "1일" else "오늘"
                 d > 0 -> "${d}일 남음"
-                else -> "${-d}일"
+                else -> "${if (inc) -d + 1 else -d}일"
             }
         } else {
             when {
-                d == 0 -> "D-DAY"
+                d == 0 -> if (inc) "D+1" else "D-DAY"
                 d > 0 -> "D-$d"
-                else -> "D+${-d}"
+                else -> "D+${if (inc) -d + 1 else -d}"
             }
         }
     }
 
     /** 웹 htmlDdayCard 의 작은 보조 문구 ("오늘이에요" / "5일 남음" / "3일 지났어요"). */
     fun subText(info: DdayInfo): String = when {
-        info.diff == 0 -> "오늘이에요"
+        info.diff == 0 -> if (info.includeStartDay) "1일" else "오늘이에요"
         info.diff > 0 -> "${info.diff}일 남음"
-        else -> "${-info.diff}일 지났어요"
+        else -> "${if (info.includeStartDay) -info.diff + 1 else -info.diff}일 지났어요"
     }
 
     /** 설정 목록 미리보기용 한 줄: "사귄날 · D+146". */
@@ -169,9 +185,9 @@ object DdayCalc {
     }
 
     /** 웹 htmlDdayView 와 같은 정렬: 다가오는 것(diff 오름차순) 먼저, 지난 것은 가까운 순. */
-    fun sortForList(ddays: List<DdayItem>, today: LocalDate): List<Pair<DdayItem, DdayInfo>> {
+    fun sortForList(ddays: List<DdayItem>, today: LocalDate, includeStartDay: Boolean? = null): List<Pair<DdayItem, DdayInfo>> {
         val rows = ArrayList<Pair<DdayItem, DdayInfo>>(ddays.size)
-        for (d in ddays) rows.add(Pair(d, info(d, today)))
+        for (d in ddays) rows.add(Pair(d, info(d, today, includeStartDay)))
         rows.sortWith(Comparator { a, b ->
             val pa = if (a.second.past) 1 else 0
             val pb = if (b.second.past) 1 else 0
@@ -183,8 +199,8 @@ object DdayCalc {
     }
 
     /** 설정된 ddayId 를 찾고, 없으면(삭제 등) 목록 첫 항목으로 대체한다. */
-    fun selectedRow(ddays: List<DdayItem>, ddayId: String, today: LocalDate): Pair<DdayItem, DdayInfo>? {
-        val sorted = sortForList(ddays, today)
+    fun selectedRow(ddays: List<DdayItem>, ddayId: String, today: LocalDate, includeStartDay: Boolean? = null): Pair<DdayItem, DdayInfo>? {
+        val sorted = sortForList(ddays, today, includeStartDay)
         return sorted.firstOrNull { it.first.id == ddayId } ?: sorted.firstOrNull()
     }
 }

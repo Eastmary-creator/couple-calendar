@@ -33,14 +33,16 @@ data class ActivityLog(
 )
 
 /** coupleCalendars/{room}/items 에 함께 저장되는 D-Day 항목 (kind == "dday").
- *  웹 앱 normalizeDday() 와 같은 필드: id, title, date(YYYY-MM-DD), yearly, note, category. */
+ *  웹 앱 normalizeDday() 와 같은 필드: id, title, date(YYYY-MM-DD), yearly, includeStartDay, note, category.
+ *  v1.3.4 — includeStartDay: 첫날 포함(시작일을 1일로 세기). 기존 문서에는 없으므로 기본값 false. */
 data class DdayItem(
     val id: String,
     val title: String,
     val date: String,
     val yearly: Boolean,
     val note: String,
-    val category: String
+    val category: String,
+    val includeStartDay: Boolean = false
 )
 
 object Models {
@@ -155,9 +157,10 @@ object Models {
         if (title.isBlank() || !isValidIso(date)) return null
         val id = o.optString("id", "").ifBlank { fallbackId }
         val yearly = o.optBoolean("yearly", false)
+        val inc = o.optBoolean("includeStartDay", false)
         val note = o.optString("note", "")
         val cat = o.optString("category", "love").let { if (it in VALID_CATS) it else "love" }
-        return DdayItem(id, title, date, yearly, note, cat)
+        return DdayItem(id, title, date, yearly, note, cat, inc)
     }
 
     /** 웹 앱 localStorage(cc_ddays_v1)의 D-Day 배열을 읽는다. */
@@ -189,9 +192,10 @@ object Models {
             val date = fsStr(fields, "date")
             if (title.isBlank() || !isValidIso(date)) continue
             val yearly = fields.optJSONObject("yearly")?.optBoolean("booleanValue", false) ?: false
+            val inc = fields.optJSONObject("includeStartDay")?.optBoolean("booleanValue", false) ?: false
             val note = fsStr(fields, "note")
             val cat = fsStr(fields, "category").let { if (it in VALID_CATS) it else "love" }
-            out.add(DdayItem(id, title, date, yearly, note, cat))
+            out.add(DdayItem(id, title, date, yearly, note, cat, inc))
         }
         return out
     }
@@ -204,6 +208,7 @@ object Models {
             o.put("title", d.title)
             o.put("date", d.date)
             o.put("yearly", d.yearly)
+            o.put("includeStartDay", d.includeStartDay)
             o.put("note", d.note)
             o.put("category", d.category)
             arr.put(o)

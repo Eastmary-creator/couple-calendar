@@ -107,7 +107,7 @@ object DdayThemes {
 }
 
 /**
- * v1.3.3 — 홈 화면 D-Day 위젯 렌더러.
+ * v1.3.3 — 홈 화면 D-Day 위젯 렌더러. (v1.3.4 — config.includeStartDay 덮어쓰기 반영)
  * 캡처(오른쪽 위 알약형 위젯)처럼 둥근 모서리 파스텔 카드에
  * 수채화 꽃·블롭 장식과 제목 / 큰 일수 / 작은 날짜를 고해상도 Bitmap(ARGB_8888)으로 그린다.
  */
@@ -174,7 +174,7 @@ object DdayWidgetRenderer {
         val theme = DdayThemes.byKey(cfg.theme)
         val ddays = Prefs.ddays(context)
         val today = LocalDate.now()
-        val row = DdayCalc.selectedRow(ddays, cfg.ddayId, today)
+        val row = DdayCalc.selectedRow(ddays, cfg.ddayId, today, cfg.includeStartDay)
 
         val bitmap = if (row != null) {
             renderCard(row.first, row.second, theme, cfg.showDate, cfg.countMode, wPx, hPx, scale)
@@ -239,7 +239,7 @@ object DdayWidgetRenderer {
         if (dday == null) {
             return renderEmptyCard(theme, wPx, hPx, scale, "커플 달력 · D-Day", "D-Day를 추가해 주세요")
         }
-        val info = DdayCalc.info(dday, today)
+        val info = DdayCalc.info(dday, today, config.includeStartDay)
         return renderCard(dday, info, theme, config.showDate, config.countMode, wPx, hPx, scale)
     }
 

@@ -23,6 +23,8 @@ import java.time.LocalDate
 
 /**
  * v1.3.3 — D-Day 위젯 설정 화면.
+ * v1.3.4 — '첫날 포함 (1일부터 세기)' 토글 추가: 기본값은 선택한 D-Day 항목의 includeStartDay를 따르고,
+ *          사용자가 켜거나 끄면 이 위젯만 true/false로 덮어쓴다(세 상태: null=항목 따라감).
  * 위젯을 처음 홈 화면에 추가할 때 자동으로 열리고, 위젯 안의 작은 톱니바퀴(⚙)로 다시 열 수 있다.
  * 저장된 캐시를 즉시 보여주고, Firestore에서 최신 D-Day 목록을 백그라운드로 한 번 새로고침한다(읽기 전용).
  */
@@ -35,6 +37,8 @@ class DdayWidgetConfigActivity : Activity() {
     private var themeKey = DdayCalc.THEME_DEFAULT
     private var countMode = DdayCalc.MODE_DDAY
     private var showDate = true
+    private var includeOverride: Boolean? = null
+    private var syncingInclude = false
 
     private var density = 1f
     private var previewView: ImageView? = null
@@ -43,6 +47,7 @@ class DdayWidgetConfigActivity : Activity() {
     private var statusView: TextView? = null
     private var modeGroup: RadioGroup? = null
     private var dateCheck: CheckBox? = null
+    private var includeCheck: CheckBox? = null
     private val themeChips = LinkedHashMap<String, TextView>()
     private var loading = false
 
@@ -72,6 +77,7 @@ class DdayWidgetConfigActivity : Activity() {
         themeKey = start.theme
         countMode = start.countMode
         showDate = start.showDate
+        includeOverride = start.includeStartDay
 
         setContentView(buildUi())
         updateThemeChips()
@@ -232,6 +238,25 @@ class DdayWidgetConfigActivity : Activity() {
         }
         root.addView(dateCheck, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
 
+        includeCheck = CheckBox(this).apply {
+            text = "첫날 포함 (1일부터 세기)"
+            textSize = 13.5f
+            setTextColor(colText)
+            isChecked = effectiveInclude()
+            setOnCheckedChangeListener { _, checked ->
+                if (syncingInclude) return@setOnCheckedChangeListener
+                includeOverride = checked
+                renderList()
+                refreshPreview()
+            }
+        }
+        root.addView(includeCheck, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(2) })
+        root.addView(TextView(this).apply {
+            text = "켜면 시작일을 1일로 세어요 · 예: 2026.8.1 시작 → 2026.12.24 D+146"
+            textSize = 11.5f
+            setTextColor(colSub)
+        }, LinearLayout.LayoutParams(-1, -2).apply { leftMargin = dp(8) })
+
         // 저장 버튼
         val saveBtn = Button(this).apply {
             text = if (existing) "저장하고 적용하기" else "저장하고 위젯 만들기"
@@ -303,6 +328,26 @@ class DdayWidgetConfigActivity : Activity() {
         statusView?.text = msg
     }
 
+    private fun selectedItem(): DdayItem? {
+        ddays.firstOrNull { it.id == selectedId }?.let { return it }
+        return DdayCalc.sortForList(ddays, LocalDate.now()).firstOrNull()?.first
+    }
+
+    /** 이 위젯에 실제로 적용될 '첫날 포함' 값 — 위젯에서 덮어쓴 값이 없으면 항목 기본값. */
+    private fun effectiveInclude(): Boolean =
+        DdayCalc.effectiveIncludeStartDay(selectedItem(), includeOverride)
+
+    /** 항목 선택이 바뀌면 체크박스 표시만 맞춘다(사용자 조작으로 저장하지 않음). */
+    private fun syncIncludeCheck() {
+        val cb = includeCheck ?: return
+        val v = effectiveInclude()
+        if (cb.isChecked != v) {
+            syncingInclude = true
+            cb.isChecked = v
+            syncingInclude = false
+        }
+    }
+
     private fun reloadFromCache() {
         ddays = Prefs.ddays(this)
         renderList()
@@ -322,8 +367,9 @@ class DdayWidgetConfigActivity : Activity() {
         if (selectedId.isBlank() || rows.none { it.first.id == selectedId }) {
             selectedId = rows.first().first.id
         }
-        for ((d, info) in rows) {
+        for ((d, info0) in rows) {
             val selected = d.id == selectedId
+            val info = if (selected) DdayCalc.info(d, today, includeOverride) else info0
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
@@ -371,8 +417,9 @@ class DdayWidgetConfigActivity : Activity() {
     private fun refreshPreview() {
         val iv = previewView ?: return
         val today = LocalDate.now()
-        val row = DdayCalc.selectedRow(ddays, selectedId, today)
-        val cfg = DdayWidgetConfig(selectedId, themeKey, showDate, countMode)
+        syncIncludeCheck()
+        val row = DdayCalc.selectedRow(ddays, selectedId, today, includeOverride)
+        val cfg = DdayWidgetConfig(selectedId, themeKey, showDate, countMode, includeOverride)
         val availW = resources.displayMetrics.widthPixels - dp(40)
         val wPx = availW.coerceIn(dp(180), dp(420))
         val hPx = (wPx * (DdayWidgetRenderer.DEFAULT_H_DP / DdayWidgetRenderer.DEFAULT_W_DP)).toInt().coerceAtLeast(dp(60))
@@ -419,7 +466,8 @@ class DdayWidgetConfigActivity : Activity() {
             ddayId = selectedId,
             theme = themeKey,
             showDate = showDate,
-            countMode = countMode
+            countMode = countMode,
+            includeStartDay = includeOverride
         ).normalized()
         Prefs.setDdayConfig(this, appWidgetId, cfg)
         DdayWidgetRenderer.updateWidget(this, appWidgetId)

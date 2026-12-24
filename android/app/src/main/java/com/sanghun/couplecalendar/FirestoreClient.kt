@@ -17,8 +17,8 @@ object FirestoreClient {
     private val FIELDS = listOf(
         "kind", "title", "start", "end", "allDay", "startTime", "endTime",
         "category", "author", "memo",
-        // v1.3.3 — D-Day 문서(kind=dday) 필드 (읽기 전용)
-        "date", "yearly", "note"
+        // v1.3.3 — D-Day 문서(kind=dday) 필드 (읽기 전용) · v1.3.4 includeStartDay 추가
+        "date", "yearly", "includeStartDay", "note"
     )
 
     /** 한 번의 items 읽기로 일정(kind=event)과 D-Day(kind=dday)를 함께 가져온다. (v1.3.3) */

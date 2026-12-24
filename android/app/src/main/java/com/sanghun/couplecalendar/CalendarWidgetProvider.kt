@@ -13,6 +13,8 @@ class CalendarWidgetProvider : AppWidgetProvider() {
 
     override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
         for (id in appWidgetIds) WidgetRenderer.updateWidget(context, id)
+        // v1.3.3 — 월간 달력 위젯 갱신 주기에 D-Day 위젯도 함께 갱신
+        DdayWidgetRenderer.updateAll(context)
         maybeAutoSync(context, force = false)
     }
 

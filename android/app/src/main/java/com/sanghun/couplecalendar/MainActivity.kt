@@ -69,6 +69,7 @@ class MainActivity : AppCompatActivity() {
     private var fileCallback: ValueCallback<Array<Uri>>? = null
     private var pageLoaded = false
     private var pendingAdd = false
+    private var pendingTab: String? = null
     private var pendingSyncPayload: String? = null
     private var pollHandler: Handler? = null
     private var settingsDialog: AlertDialog? = null
@@ -123,8 +124,9 @@ class MainActivity : AppCompatActivity() {
         ChangeCheckScheduler.syncSchedule(this)
         maybeRequestNotificationPermission()
 
-        val what = intent?.getStringExtra(EXTRA_OPEN_WHAT)
+        val what = resolveOpenWhat(intent)
         if (what == "add") pendingAdd = true
+        if (what == "dday") pendingTab = "dday"
         if (what == "settings") webView.post { showWidgetSettingsDialog() }
         webView.loadUrl(APP_URL)
     }
@@ -132,9 +134,44 @@ class MainActivity : AppCompatActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        when (intent.getStringExtra(EXTRA_OPEN_WHAT)) {
+        when (resolveOpenWhat(intent)) {
             "add" -> triggerAdd()
             "settings" -> showWidgetSettingsDialog()
+            // v1.3.3 — D-Day 위젯 탭 → 앱의 D-Day 탭으로 이동
+            "dday" -> openDdayTab()
+        }
+    }
+
+    /** couplecal://open/dday · couplecal://open/{widgetId}/dday 또는 EXTRA_OPEN_WHAT 에서 열 대상을 읽는다. */
+    private fun resolveOpenWhat(intent: Intent?): String? {
+        if (intent == null) return null
+        val extra = intent.getStringExtra(EXTRA_OPEN_WHAT)
+        if (!extra.isNullOrBlank()) return extra
+        val action = intent.action ?: ""
+        val data = intent.data?.toString() ?: ""
+        val raw = if (data.startsWith("couplecal://")) data else action
+        if (raw.startsWith("couplecal://open/")) {
+            val tail = raw.removePrefix("couplecal://open/").trim('/')
+            val last = tail.split('/').filter { it.isNotBlank() }.lastOrNull() ?: ""
+            if (last == "dday" || last == "add" || last == "settings" || last == "open") return last
+        }
+        return null
+    }
+
+    /** 웹 앱의 D-Day 탭으로 전환 (전역 switchTab 우선, 없으면 탭 버튼 클릭). */
+    private fun openDdayTab() {
+        if (!pageLoaded) {
+            pendingTab = "dday"
+            return
+        }
+        pendingTab = null
+        val js = "(function(){try{" +
+            "if(typeof switchTab==='function'){switchTab('dday');return 'fn';}" +
+            "var b=document.querySelector('#tabbar .tab[data-tab=dday]');" +
+            "if(b){b.click();return 'click';}return 'none';}catch(e){return 'err';}})();"
+        try {
+            webView.evaluateJavascript(js, null)
+        } catch (_: Exception) {
         }
     }
 
@@ -169,7 +206,7 @@ class MainActivity : AppCompatActivity() {
         s.setSupportZoom(false)
         s.builtInZoomControls = false
         s.displayZoomControls = false
-        s.userAgentString = s.userAgentString + " CoupleCalendarAndroid/1.3.2"
+        s.userAgentString = s.userAgentString + " CoupleCalendarAndroid/1.3.3"
         webView.overScrollMode = View.OVER_SCROLL_NEVER
         val dark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
             Configuration.UI_MODE_NIGHT_YES
@@ -201,6 +238,7 @@ class MainActivity : AppCompatActivity() {
                     pendingAdd = false
                     triggerAdd()
                 }
+                if (pendingTab != null) openDdayTab()
                 updateStatus()
             }
 
@@ -284,6 +322,7 @@ class MainActivity : AppCompatActivity() {
         if (Prefs.isConfigured(this)) {
             parts.add("방 " + Prefs.roomCode(this))
             parts.add("일정 ${Prefs.events(this).size}개")
+            parts.add("D-Day ${Prefs.ddays(this).size}개")
             val ls = Prefs.lastSync(this)
             parts.add(if (ls > 0) "동기화 " + formatTime(ls) else "동기화 전")
         } else {
@@ -312,6 +351,7 @@ class MainActivity : AppCompatActivity() {
                 val o = JSONObject(payload)
                 val syncRaw = o.optString("sync", "")
                 val eventsRaw = o.optString("events", "")
+                val ddaysRaw = o.optString("ddays", "")
                 val prefsRaw = o.optString("prefs", "")
                 val deviceId = o.optString("deviceId", "")
                 var syncChanged = false
@@ -357,6 +397,18 @@ class MainActivity : AppCompatActivity() {
                     val json = Models.toCacheJson(parsed)
                     if (json != Prefs.eventsJson(this@MainActivity)) {
                         Prefs.setEventsCache(this@MainActivity, json)
+                        runOnUiThread {
+                            WidgetRenderer.updateAll(this@MainActivity)
+                            updateStatus()
+                        }
+                    }
+                }
+                // v1.3.3 — 웹 앱의 D-Day 목록(cc_ddays_v1)도 위젯 캐시에 반영
+                if (ddaysRaw.startsWith("[") && webSyncMatches) {
+                    val parsedDd = Models.parseLocalDdays(ddaysRaw)
+                    val jsonDd = Models.toDdayCacheJson(parsedDd)
+                    if (jsonDd != Prefs.ddaysJson(this@MainActivity)) {
+                        Prefs.setDdaysCache(this@MainActivity, jsonDd)
                         runOnUiThread {
                             WidgetRenderer.updateAll(this@MainActivity)
                             updateStatus()

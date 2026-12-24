@@ -9,4 +9,14 @@
         <item name="android:navigationBarColor">@color/status_bar</item>
         <item name="android:windowLightStatusBar">true</item>
     </style>
+
+    <!-- v1.3.3 — D-Day 위젯 설정 화면 (플랫폼 Activity 용 밝은 테마) -->
+    <style name="Theme.CoupleCalendar.DdayConfig" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:colorAccent">@color/accent</item>
+        <item name="android:windowBackground">@color/page_bg</item>
+        <item name="android:statusBarColor">@color/status_bar</item>
+        <item name="android:navigationBarColor">@color/status_bar</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+    </style>
 </resources>

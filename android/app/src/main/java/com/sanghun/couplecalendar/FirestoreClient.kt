@@ -16,11 +16,20 @@ import java.net.UnknownHostException
 object FirestoreClient {
     private val FIELDS = listOf(
         "kind", "title", "start", "end", "allDay", "startTime", "endTime",
-        "category", "author", "memo"
+        "category", "author", "memo",
+        // v1.3.3 — D-Day 문서(kind=dday) 필드 (읽기 전용)
+        "date", "yearly", "note"
     )
 
-    fun fetchEvents(projectId: String, apiKey: String, roomCode: String): Result<List<CalEvent>> {
-        val all = ArrayList<CalEvent>()
+    /** 한 번의 items 읽기로 일정(kind=event)과 D-Day(kind=dday)를 함께 가져온다. (v1.3.3) */
+    data class FetchedItems(val events: List<CalEvent>, val ddays: List<DdayItem>)
+
+    fun fetchEvents(projectId: String, apiKey: String, roomCode: String): Result<List<CalEvent>> =
+        fetchItems(projectId, apiKey, roomCode).map { it.events }
+
+    fun fetchItems(projectId: String, apiKey: String, roomCode: String): Result<FetchedItems> {
+        val allEvents = ArrayList<CalEvent>()
+        val allDdays = ArrayList<DdayItem>()
         var pageToken: String? = null
         var page = 0
         val deadline = System.currentTimeMillis() + 14_000L
@@ -34,13 +43,14 @@ object FirestoreClient {
             if (code !in 200..299) {
                 return Result.failure(IllegalStateException(friendlyHttpError(code, body)))
             }
-            all.addAll(Models.parseFirestoreEvents(body))
+            allEvents.addAll(Models.parseFirestoreEvents(body))
+            allDdays.addAll(Models.parseFirestoreDdays(body))
             pageToken = body.optString("nextPageToken", "").ifBlank { null }
             if (pageToken == null) break
             if (System.currentTimeMillis() > deadline) break
             page++
         }
-        return Result.success(all)
+        return Result.success(FetchedItems(allEvents, allDdays))
     }
 
     private fun buildUrl(projectId: String, apiKey: String, roomCode: String, pageToken: String?): String {

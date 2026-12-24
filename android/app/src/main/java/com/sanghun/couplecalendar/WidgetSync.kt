@@ -17,18 +17,20 @@ object WidgetSync {
             return Result.failure(IllegalStateException("이미 동기화 중이에요"))
         }
         try {
-            val res = FirestoreClient.fetchEvents(
+            val res = FirestoreClient.fetchItems(
                 Prefs.projectId(context), Prefs.apiKey(context), Prefs.roomCode(context)
             )
-            res.onSuccess { list ->
-                Prefs.setEventsCache(context, Models.toCacheJson(list))
+            res.onSuccess { items ->
+                Prefs.setEventsCache(context, Models.toCacheJson(items.events))
+                // v1.3.3 — D-Day 목록도 같은 읽기 응답에서 캐시해 D-Day 위젯이 바로 사용
+                Prefs.setDdaysCache(context, Models.toDdayCacheJson(items.ddays))
                 Prefs.setLastSync(context, System.currentTimeMillis())
                 Prefs.setLastError(context, "")
             }
             res.onFailure { err ->
                 Prefs.setLastError(context, err.message ?: "동기화 실패")
             }
-            return res.map { it.size }
+            return res.map { it.events.size }
         } finally {
             running.set(false)
         }

@@ -32,6 +32,17 @@ data class ActivityLog(
     val detail: String = ""
 )
 
+/** coupleCalendars/{room}/items 에 함께 저장되는 D-Day 항목 (kind == "dday").
+ *  웹 앱 normalizeDday() 와 같은 필드: id, title, date(YYYY-MM-DD), yearly, note, category. */
+data class DdayItem(
+    val id: String,
+    val title: String,
+    val date: String,
+    val yearly: Boolean,
+    val note: String,
+    val category: String
+)
+
 object Models {
     private val VALID_CATS = setOf("work", "personal", "love", "friend")
     private val ISO_RE = Regex("^\\d{4}-\\d{2}-\\d{2}$")
@@ -129,6 +140,72 @@ object Models {
             o.put("category", e.category)
             o.put("author", e.author)
             o.put("memo", e.memo)
+            arr.put(o)
+        }
+        return arr.toString()
+    }
+
+    // ============================================================
+    // v1.3.3 — D-Day 위젯: D-Day 목록 파싱·캐시 (읽기 전용)
+    // ============================================================
+
+    private fun normalizeDdayJson(o: JSONObject, fallbackId: String): DdayItem? {
+        val title = o.optString("title", "")
+        val date = o.optString("date", "")
+        if (title.isBlank() || !isValidIso(date)) return null
+        val id = o.optString("id", "").ifBlank { fallbackId }
+        val yearly = o.optBoolean("yearly", false)
+        val note = o.optString("note", "")
+        val cat = o.optString("category", "love").let { if (it in VALID_CATS) it else "love" }
+        return DdayItem(id, title, date, yearly, note, cat)
+    }
+
+    /** 웹 앱 localStorage(cc_ddays_v1)의 D-Day 배열을 읽는다. */
+    fun parseLocalDdays(json: String?): List<DdayItem> {
+        val out = ArrayList<DdayItem>()
+        if (json.isNullOrBlank()) return out
+        try {
+            val arr = JSONArray(json)
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                normalizeDdayJson(o, "dd_$i")?.let { out.add(it) }
+            }
+        } catch (_: Exception) {
+        }
+        return out
+    }
+
+    /** Firestore REST list 응답(coupleCalendars/{room}/items)에서 kind=dday 문서만 읽는다. */
+    fun parseFirestoreDdays(response: JSONObject): List<DdayItem> {
+        val out = ArrayList<DdayItem>()
+        val docs = response.optJSONArray("documents") ?: return out
+        for (i in 0 until docs.length()) {
+            val doc = docs.optJSONObject(i) ?: continue
+            val fields = doc.optJSONObject("fields") ?: continue
+            if (fsStr(fields, "kind") != "dday") continue
+            val name = doc.optString("name", "")
+            val id = name.substringAfterLast('/').ifBlank { "dd_$i" }
+            val title = fsStr(fields, "title")
+            val date = fsStr(fields, "date")
+            if (title.isBlank() || !isValidIso(date)) continue
+            val yearly = fields.optJSONObject("yearly")?.optBoolean("booleanValue", false) ?: false
+            val note = fsStr(fields, "note")
+            val cat = fsStr(fields, "category").let { if (it in VALID_CATS) it else "love" }
+            out.add(DdayItem(id, title, date, yearly, note, cat))
+        }
+        return out
+    }
+
+    fun toDdayCacheJson(list: List<DdayItem>): String {
+        val arr = JSONArray()
+        for (d in list) {
+            val o = JSONObject()
+            o.put("id", d.id)
+            o.put("title", d.title)
+            o.put("date", d.date)
+            o.put("yearly", d.yearly)
+            o.put("note", d.note)
+            o.put("category", d.category)
             arr.put(o)
         }
         return arr.toString()

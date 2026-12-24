@@ -27,6 +27,9 @@ object Prefs {
     private const val K_WEB_DEVICE_ID = "web_device_id"
     private const val K_WEB_MY_AUTHOR = "web_my_author"
     private const val K_NOTIF_PERM_ASKED = "notif_perm_asked"
+    // v1.3.3 — D-Day 위젯
+    private const val K_DDAYS = "ddays_json"
+    private const val K_DDAY_CFG_PREFIX = "dday_cfg_"
 
     fun sp(ctx: Context): SharedPreferences =
         ctx.applicationContext.getSharedPreferences(NAME, Context.MODE_PRIVATE)
@@ -133,5 +136,23 @@ object Prefs {
     fun notifPermAsked(ctx: Context): Boolean = sp(ctx).getBoolean(K_NOTIF_PERM_ASKED, false)
     fun setNotifPermAsked(ctx: Context, v: Boolean) {
         sp(ctx).edit().putBoolean(K_NOTIF_PERM_ASKED, v).apply()
+    }
+
+    // ==== v1.3.3 — D-Day 목록 캐시 · 위젯(appWidgetId)별 설정 ====
+    fun ddaysJson(ctx: Context): String = sp(ctx).getString(K_DDAYS, "[]") ?: "[]"
+    fun ddays(ctx: Context): List<DdayItem> = Models.parseLocalDdays(ddaysJson(ctx))
+    fun setDdaysCache(ctx: Context, json: String) {
+        sp(ctx).edit().putString(K_DDAYS, json).apply()
+    }
+
+    fun ddayConfig(ctx: Context, widgetId: Int): DdayWidgetConfig? =
+        DdayWidgetConfig.fromJson(sp(ctx).getString(K_DDAY_CFG_PREFIX + widgetId, ""))
+
+    fun setDdayConfig(ctx: Context, widgetId: Int, cfg: DdayWidgetConfig) {
+        sp(ctx).edit().putString(K_DDAY_CFG_PREFIX + widgetId, cfg.normalized().toJson()).apply()
+    }
+
+    fun removeDdayWidget(ctx: Context, widgetId: Int) {
+        sp(ctx).edit().remove(K_DDAY_CFG_PREFIX + widgetId).apply()
     }
 }

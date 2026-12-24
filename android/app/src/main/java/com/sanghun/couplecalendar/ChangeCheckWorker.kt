@@ -15,6 +15,12 @@ class ChangeCheckWorker(appContext: Context, params: WorkerParameters) : Worker(
         val ctx = applicationContext
         if (!Prefs.isConfigured(ctx) || !Prefs.notifyEnabled(ctx)) return Result.success()
 
+        // v1.3.3 — 워커가 돌 때마다 날짜 경계(자정)가 바뀐 D-Day 위젯도 함께 새로 그린다
+        try {
+            DdayWidgetRenderer.updateAll(ctx)
+        } catch (_: Throwable) {
+        }
+
         val last = Prefs.lastSeenTs(ctx)
         // 첫 실행(또는 설정 직후) — 지금 시각으로 기준만 잡고 알림은 띄우지 않습니다(알림 폭탄 방지).
         if (last <= 0L) {

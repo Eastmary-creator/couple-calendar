@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:description="@string/dday_widget_description"
+    android:initialLayout="@layout/widget_dday"
+    android:previewLayout="@layout/widget_dday_preview"
+    android:minWidth="140dp"
+    android:minHeight="60dp"
+    android:minResizeWidth="100dp"
+    android:minResizeHeight="48dp"
+    android:targetCellWidth="2"
+    android:targetCellHeight="1"
+    android:resizeMode="horizontal|vertical"
+    android:updatePeriodMillis="1800000"
+    android:configure="com.sanghun.couplecalendar.DdayWidgetConfigActivity"
+    android:widgetCategory="home_screen" />

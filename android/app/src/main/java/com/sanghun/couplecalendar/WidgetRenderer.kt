@@ -131,6 +131,8 @@ object WidgetRenderer {
         } catch (t: Throwable) {
             Log.w(TAG, "updateAll failed", t)
         }
+        // v1.3.3 — 월간 달력 위젯이 갱신될 때 홈 화면의 모든 D-Day 위젯도 함께 갱신
+        DdayWidgetRenderer.updateAll(context)
     }
 
     fun updateWidget(context: Context, appWidgetId: Int) {

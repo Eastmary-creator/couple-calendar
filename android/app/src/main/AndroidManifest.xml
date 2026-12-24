@@ -24,6 +24,25 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- v1.3.3 — D-Day 위젯 탭 딥링크 (couplecal://open/dday) -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="couplecal" android:host="open" />
+            </intent-filter>
+        </activity>
+
+        <!-- v1.3.3 — D-Day 위젯 설정 화면 (위젯 추가 시 자동 실행 · ⚙로 재설정) -->
+        <activity
+            android:name=".DdayWidgetConfigActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:label="@string/dday_widget_name"
+            android:theme="@style/Theme.CoupleCalendar.DdayConfig">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
         </activity>
 
         <receiver
@@ -36,6 +55,23 @@
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/calendar_widget_info" />
+        </receiver>
+
+        <!-- v1.3.3 — 두 번째 홈 화면 위젯: 커플 달력 · D-Day -->
+        <receiver
+            android:name=".DdayWidgetProvider"
+            android:exported="true"
+            android:label="@string/dday_widget_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="android.intent.action.DATE_CHANGED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/dday_widget_info" />
         </receiver>
     </application>
 

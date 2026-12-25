@@ -247,6 +247,31 @@
     .set-credit-updated{ font-size:.6rem; font-weight:600; letter-spacing:.01em; color:var(--text-3); font-variant-numeric:tabular-nums; }
     html[data-theme="dark"] .set-credit::before{ opacity:.55; }
     html[data-theme="dark"] .set-credit-name{ color:var(--text-2); }
+    /* v1.2.10 — 앱 업데이트 (APK) 카드 · 새 버전 알림 점 */
+    .apk-head{ display:flex; align-items:center; justify-content:space-between; gap:.5rem; margin-bottom:.5rem; }
+    .apk-head .set-title{ margin:0; }
+    .apk-new{ flex:none; display:inline-flex; align-items:center; gap:.22rem; font-size:.62rem; font-weight:800; color:#fff; background:#ef4444; border-radius:999px; padding:.16rem .5rem; line-height:1.2; box-shadow:0 2px 8px rgba(239,68,68,.35); }
+    .apk-info{ background:var(--surface-2); border-radius:.75rem; padding:.55rem .7rem; }
+    .apk-ver{ font-size:.78rem; font-weight:800; color:var(--text); line-height:1.35; }
+    .apk-ver.err{ color:#e5484d; }
+    .apk-date{ font-size:.66rem; font-weight:700; color:var(--text-2); margin-left:.25rem; font-variant-numeric:tabular-nums; }
+    .apk-rel{ font-size:.64rem; font-weight:600; color:var(--text-3); margin-top:.15rem; line-height:1.4; word-break:break-word; }
+    .apk-note{ font-size:.68rem; font-weight:700; line-height:1.5; margin:.5rem 0 0; }
+    .apk-note.new{ color:#e5484d; }
+    .apk-note.ok{ color:#16a34a; }
+    .apk-note.err{ color:#b45309; }
+    .apk-actions{ margin-top:.6rem; display:flex; flex-direction:column; gap:.45rem; }
+    .apk-dl{ text-decoration:none; }
+    .apk-btns .btn{ flex:1; }
+    .btn[disabled]{ opacity:.5; }
+    .apk-card.has-new{ border-color:rgba(239,68,68,.5); box-shadow:0 0 0 2px rgba(239,68,68,.12), 0 2px 10px rgba(22,26,48,.04); }
+    .tab-dot{ position:absolute; top:.34rem; left:calc(50% + .42rem); width:.5rem; height:.5rem; border-radius:50%; background:#ef4444; border:1.5px solid var(--surface); box-sizing:content-box; animation:pulse 1.4s infinite; pointer-events:none; }
+    .sync-wrap{ position:relative; }
+    .sync-badge{ position:absolute; top:.26rem; right:.26rem; width:.5rem; height:.5rem; border-radius:50%; background:#ef4444; border:1.5px solid var(--bg); box-sizing:content-box; animation:pulse 1.4s infinite; pointer-events:none; }
+    html[data-theme="dark"] .apk-info{ background:#161d2e; }
+    html[data-theme="dark"] .apk-note.ok{ color:#4ade80; }
+    html[data-theme="dark"] .apk-note.new{ color:#f87171; }
+    html[data-theme="dark"] .apk-note.err{ color:#fbbf24; }
     .seg{ display:flex; background:var(--surface-2); border-radius:.75rem; padding:.2rem; gap:.2rem; }
     .seg button{ flex:1; padding:.5rem .2rem; border:none; background:transparent; border-radius:.6rem; font-size:.76rem; font-weight:700; color:var(--text-2); cursor:pointer; }
     .seg button.active{ background:var(--surface); color:var(--text); box-shadow:0 2px 6px rgba(0,0,0,.1); }
@@ -445,8 +470,17 @@
    - 모든 데이터는 localStorage에 자동 저장, 설정 시 Firestore와 동기화
    ============================================================ */
 
-var APP_VERSION = '1.2.9';
-var APP_UPDATED_AT = '2026.12.24 10:22'; /* v1.2.9 — D-Day 첫날 포함 옵션 (KST) */
+var APP_VERSION = '1.2.10';
+var APP_UPDATED_AT = '2026.12.25 13:55'; /* v1.2.10 — 앱 업데이트(APK) 알림 점 · 설치파일 받기 (KST) */
+
+/* v1.2.10 — 앱 업데이트 (APK): GitHub Releases(apk-latest) 기준 새 빌드 감지 · 설치파일 바로 받기 */
+var APK_RELEASE_API = 'https://api.github.com/repos/Eastmary-creator/couple-calendar/releases/tags/apk-latest';
+var APK_LATEST_API = 'https://api.github.com/repos/Eastmary-creator/couple-calendar/releases/latest';
+var APK_DOWNLOAD_URL = 'https://github.com/Eastmary-creator/couple-calendar/releases/download/apk-latest/couple-calendar-widget.apk';
+var APK_SEEN_KEY = 'cc_apk_seen_id';
+var APK_CACHE_KEY = 'cc_apk_update_cache_v1';
+var APK_CHECK_TTL_MS = 6 * 60 * 60 * 1000;
+var apkUpdate = { latest: null, loading: false, error: false }; /* latest: { releaseName, updatedAt, size, url, version, id } */
 
 var STORE_KEYS = {
   events: 'cc_events_v1',
@@ -1245,7 +1279,7 @@ function renderAppBar() {
     ? '<button type="button" class="pill-btn' + (isCur ? '' : ' hot') + '" data-action="go-today">오늘</button>' : '';
   var html = '<div class="appbar-top">' + titleHtml
     + '<div class="appbar-right">' + todayBtn
-    + '<button type="button" class="sync-wrap" data-action="tab" data-tab="settings" aria-label="동기화 상태" title="' + esc(syncTitle()) + '"><span id="syncDot" class="sync-dot ' + syncCls() + '"></span></button>'
+    + '<button type="button" class="sync-wrap" data-action="tab" data-tab="settings" aria-label="동기화 상태" title="' + esc(syncTitle()) + '"><span id="syncDot" class="sync-dot ' + syncCls() + '"></span>' + (apkHasUnseen() ? '<span class="sync-badge" aria-hidden="true"></span>' : '') + '</button>'
     + '<button type="button" class="icon-btn" data-action="toggle-theme" aria-label="다크/라이트 모드 전환">' + (theme === 'dark' ? ICONS.sun : ICONS.moon) + '</button>'
     + '</div></div>';
   if (state.view === 'calendar' || state.view === 'list') html += htmlChips();
@@ -1522,6 +1556,9 @@ function htmlSettings() {
     + (hasWidgetHook ? '<div class="btn-row" style="margin-top:.6rem"><button type="button" class="btn sm block" data-action="open-widget-settings">🧩 위젯 설정 열기</button></div>' : '')
     + '</div>';
 
+  /* v1.2.10 — 앱 업데이트 (APK): 새 빌드 알림 · 설치파일 받기 */
+  h += htmlApkUpdateCard();
+
   /* v1.2.5 — 🛠️ 개발자 설정 (기본 접힘): 백업 · 가져오기 · 초기화 + Firebase 실시간 동기화.
      v1.2.6 — 상대방 변경 알림 카드도 개발자 설정 안으로 이동 (평소 설정 화면에는 노출하지 않음).
      기존 카드의 DOM ID·data-action·텍스트는 그대로 두어 sync.js 와 기존 핸들러가 100% 호환됩니다. */
@@ -1574,6 +1611,167 @@ function htmlSettings() {
     + '<div class="set-credit-updated">최근 업데이트 ' + esc(APP_UPDATED_AT) + '</div>'
     + '</footer>';
 
+  h += '</div>';
+  return h;
+}
+
+/* ============================================================
+   v1.2.10 — 앱 업데이트 (APK): GitHub Releases apk-latest 확인
+   - 새 빌드가 올라오면 설정 탭 · 상단 동기화 버튼에 빨간 알림 점
+   - 6시간 캐시 + '업데이트 확인' 수동 재조회
+   ============================================================ */
+function apkReadJSON(key) {
+  try { var raw = localStorage.getItem(key); return raw ? JSON.parse(raw) : null; } catch (e) { return null; }
+}
+function apkWriteJSON(key, val) {
+  try { localStorage.setItem(key, JSON.stringify(val)); return true; } catch (e) { return false; }
+}
+function apkGetSeen() {
+  try { return localStorage.getItem(APK_SEEN_KEY) || ''; } catch (e) { return ''; }
+}
+function apkSetSeen(v) {
+  try { localStorage.setItem(APK_SEEN_KEY, v); } catch (e) {}
+}
+function apkHasUnseen() {
+  if (!apkUpdate.latest) return false;
+  var seen = apkGetSeen();
+  return !!seen && seen !== apkUpdate.latest.id;
+}
+function apkParseVersion(rel, asset) {
+  var texts = [(asset && asset.name) || '', (rel && rel.name) || '', (rel && rel.body) || ''];
+  for (var i = 0; i < texts.length; i++) {
+    var m = /(?:^|[^0-9a-zA-Z])v(\d+\.\d+(?:\.\d+)?)/i.exec(texts[i]);
+    if (m) return m[1];
+  }
+  return '';
+}
+function apkFmtDate(iso) {
+  if (!iso) return '';
+  var d = new Date(iso);
+  if (isNaN(d.getTime())) return String(iso).slice(0, 10);
+  var k = new Date(d.getTime() + 9 * 60 * 60 * 1000); /* KST(UTC+9) 고정 표기 */
+  var p2 = function (n) { return (n < 10 ? '0' : '') + n; };
+  return k.getUTCFullYear() + '.' + p2(k.getUTCMonth() + 1) + '.' + p2(k.getUTCDate()) + ' ' + p2(k.getUTCHours()) + ':' + p2(k.getUTCMinutes());
+}
+function apkNormalizeRelease(rel) {
+  var assets = (rel && rel.assets) || [];
+  var asset = null;
+  for (var i = 0; i < assets.length; i++) {
+    if (/\.apk$/i.test(assets[i].name || '')) { asset = assets[i]; break; }
+  }
+  if (!asset) return null;
+  return {
+    releaseName: (rel && rel.name) || '',
+    publishedAt: (rel && rel.published_at) || '',
+    name: asset.name || '',
+    updatedAt: asset.updated_at || '',
+    size: asset.size || 0,
+    url: asset.browser_download_url || APK_DOWNLOAD_URL,
+    version: apkParseVersion(rel, asset),
+    id: (asset.name || '') + '@' + (asset.updated_at || '')
+  };
+}
+function apkVersionLabel(latest) {
+  if (!latest) return '';
+  return latest.version ? ('v' + latest.version) : '최신 빌드';
+}
+function apkApplyLatest(latest) {
+  apkUpdate.latest = latest;
+  apkUpdate.error = false;
+  /* 최초 방문: 지금 최신 빌드를 '확인함' 기준으로 저장 → 다음 새 빌드부터 점 표시 */
+  if (latest && !apkGetSeen()) apkSetSeen(latest.id);
+  apkRefreshUI();
+}
+function apkRefreshUI() {
+  var card = document.getElementById('apkUpdateCard');
+  if (card && card.parentNode) card.outerHTML = htmlApkUpdateCard();
+  if (typeof renderTabbar === 'function') renderTabbar();
+  if (typeof renderAppBar === 'function') renderAppBar();
+}
+function apkCheckUpdates(force) {
+  if (apkUpdate.loading) return;
+  var cached = apkReadJSON(APK_CACHE_KEY);
+  if (cached && cached.latest && !apkUpdate.latest) apkApplyLatest(cached.latest);
+  if (!force && cached && cached.latest && cached.at && (Date.now() - cached.at) < APK_CHECK_TTL_MS) return;
+  apkUpdate.loading = true;
+  apkRefreshUI();
+  var done = false;
+  var finish = function (latest) {
+    if (done) return;
+    done = true;
+    apkUpdate.loading = false;
+    if (latest) {
+      apkWriteJSON(APK_CACHE_KEY, { at: Date.now(), latest: latest });
+      apkApplyLatest(latest);
+      if (force) {
+        if (apkHasUnseen()) toast('새 버전이 있어요! 아래에서 설치파일을 받으세요.');
+        else toast('최신 빌드예요.');
+      }
+    } else {
+      apkUpdate.error = true;
+      if (cached && cached.latest && !apkUpdate.latest) apkUpdate.latest = cached.latest;
+      apkRefreshUI();
+      if (force) toast('업데이트 정보를 불러오지 못했어요');
+    }
+  };
+  var ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+  var timer = setTimeout(function () { if (ctrl) { try { ctrl.abort(); } catch (e) {} } }, 8000);
+  var opts = { cache: 'no-store', headers: { Accept: 'application/vnd.github+json' } };
+  if (ctrl) opts.signal = ctrl.signal;
+  fetch(APK_RELEASE_API, opts)
+    .then(function (r) {
+      if (r.ok) return r.json();
+      if (r.status === 404) {
+        return fetch(APK_LATEST_API, { cache: 'no-store', headers: { Accept: 'application/vnd.github+json' } })
+          .then(function (r2) { return r2.ok ? r2.json() : null; });
+      }
+      return null;
+    })
+    .then(function (rel) { clearTimeout(timer); finish(rel ? apkNormalizeRelease(rel) : null); })
+    .catch(function () { clearTimeout(timer); finish(null); });
+}
+function apkMarkSeen() {
+  if (!apkUpdate.latest) return;
+  apkSetSeen(apkUpdate.latest.id);
+  apkRefreshUI();
+  toast('알림을 껐어요. 새 빌드가 올라오면 다시 알려드릴게요.');
+}
+function apkInit() {
+  var cached = apkReadJSON(APK_CACHE_KEY);
+  if (cached && cached.latest) apkApplyLatest(cached.latest);
+  apkCheckUpdates(false);
+}
+function htmlApkUpdateCard() {
+  var a = apkUpdate.latest;
+  var unseen = apkHasUnseen();
+  var h = '<div class="set-card apk-card' + (unseen ? ' has-new' : '') + '" id="apkUpdateCard">';
+  h += '<div class="apk-head"><h2 class="set-title">앱 업데이트 (APK)</h2>'
+    + (unseen ? '<span class="apk-new">● 새 버전 있음</span>' : '')
+    + '</div>';
+  h += '<div class="apk-info">';
+  if (a) {
+    h += '<div class="apk-ver">' + esc(apkVersionLabel(a)) + '<span class="apk-date">' + esc(apkFmtDate(a.updatedAt)) + ' 업로드' + (a.size ? ' · ' + Math.round(a.size / 1024) + ' KB' : '') + '</span></div>';
+    if (a.releaseName) h += '<div class="apk-rel">' + esc(a.releaseName) + '</div>';
+  } else if (apkUpdate.error) {
+    h += '<div class="apk-ver err">업데이트 정보를 불러오지 못했어요</div><div class="apk-rel">네트워크 확인 후 ‘업데이트 확인’을 눌러 주세요.</div>';
+  } else {
+    h += '<div class="apk-ver">최신 APK 정보 확인 중…</div>';
+  }
+  h += '</div>';
+  if (a) {
+    if (unseen) h += '<div class="apk-note new">새 버전이 나왔어요! 아래 버튼으로 설치파일을 받아 덮어쓰기로 설치하세요.</div>';
+    else if (apkUpdate.error) h += '<div class="apk-note err">최신 정보를 불러오지 못해 이전에 확인한 정보를 보여 드려요.</div>';
+    else h += '<div class="apk-note ok">최신 빌드를 확인했어요. 새 빌드가 올라오면 설정 버튼에 알림 점이 떠요.</div>';
+  } else if (apkUpdate.error) {
+    h += '<div class="apk-note err">잠시 후 ‘업데이트 확인’을 다시 눌러 주세요.</div>';
+  }
+  h += '<div class="apk-actions">'
+    + '<a class="btn primary block apk-dl" href="' + esc(a && a.url ? a.url : APK_DOWNLOAD_URL) + '" target="_blank" rel="noopener noreferrer">⬇ 설치파일 받기 (APK)</a>'
+    + '<div class="btn-row apk-btns">'
+    + '<button type="button" class="btn sm" data-action="apk-check"' + (apkUpdate.loading ? ' disabled' : '') + '>' + (apkUpdate.loading ? '확인 중…' : '업데이트 확인') + '</button>'
+    + '<button type="button" class="btn sm" data-action="apk-seen"' + (a ? '' : ' disabled') + '>설치 완료 (알림 끄기)</button>'
+    + '</div>'
+    + '</div>';
   h += '</div>';
   return h;
 }
@@ -2131,7 +2329,8 @@ function renderTabbar() {
   var h = '';
   for (var i = 0; i < TABS.length; i++) {
     var t = TABS[i];
-    h += '<button type="button" class="tab' + (state.view === t[0] ? ' active' : '') + '" data-action="tab" data-tab="' + t[0] + '">' + t[2] + '<span>' + t[1] + '</span></button>';
+    h += '<button type="button" class="tab' + (state.view === t[0] ? ' active' : '') + '" data-action="tab" data-tab="' + t[0] + '">' + t[2] + '<span>' + t[1] + '</span>'
+      + (t[0] === 'settings' && apkHasUnseen() ? '<span class="tab-dot" aria-label="새 APK 버전 있음"></span>' : '') + '</button>';
   }
   el.innerHTML = h;
 }
@@ -3598,6 +3797,8 @@ function onClick(ev) {
       } catch (e) { toast('위젯 설정을 열지 못했어요'); }
       break;
     case 'open-dev-settings': openDevSettings(); break;
+    case 'apk-check': apkCheckUpdates(true); break;
+    case 'apk-seen': apkMarkSeen(); break;
   }
 }
 
@@ -3695,6 +3896,7 @@ function init() {
   bindEvents();
   render();
   registerServiceWorker();
+  try { apkInit(); } catch (e) {}
   /* v1.2.2 — 기기 ID(cc_device_id_v1)를 미리 만들어 네이티브 APK 브릿지가 읽어 갈 수 있게 합니다. */
   try { if (window.CoupleSync && typeof window.CoupleSync.getDeviceId === 'function') window.CoupleSync.getDeviceId(); } catch (e) {}
   startSyncFromSaved();
@@ -3769,7 +3971,10 @@ window.__CC__ = {
   diffEventDetail: diffEventDetail,
   diffDdayDetail: diffDdayDetail,
   detailTimeRange: detailTimeRange,
-  eventDetailSnapshot: eventDetailSnapshot
+  eventDetailSnapshot: eventDetailSnapshot,
+  apkCheckUpdates: apkCheckUpdates,
+  apkHasUnseen: apkHasUnseen,
+  apkUpdate: apkUpdate
 };
 
 /* APK 네이티브 설정 다이얼로그에서 '내 이름'을 바꿀 때 호출하는 훅 (v1.2.2) */

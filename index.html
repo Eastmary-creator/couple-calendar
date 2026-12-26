@@ -470,8 +470,8 @@
    - 모든 데이터는 localStorage에 자동 저장, 설정 시 Firestore와 동기화
    ============================================================ */
 
-var APP_VERSION = '1.2.10';
-var APP_UPDATED_AT = '2026.12.25 13:55'; /* v1.2.10 — 앱 업데이트(APK) 알림 점 · 설치파일 받기 (KST) */
+var APP_VERSION = '1.2.11';
+var APP_UPDATED_AT = '2026.12.26 12:44'; /* v1.2.11 — 앱 업데이트 확인 30분 캐시 · 백그라운드 복귀 시 재확인 (KST) */
 
 /* v1.2.10 — 앱 업데이트 (APK): GitHub Releases(apk-latest) 기준 새 빌드 감지 · 설치파일 바로 받기 */
 var APK_RELEASE_API = 'https://api.github.com/repos/Eastmary-creator/couple-calendar/releases/tags/apk-latest';
@@ -479,7 +479,7 @@ var APK_LATEST_API = 'https://api.github.com/repos/Eastmary-creator/couple-calen
 var APK_DOWNLOAD_URL = 'https://github.com/Eastmary-creator/couple-calendar/releases/download/apk-latest/couple-calendar-widget.apk';
 var APK_SEEN_KEY = 'cc_apk_seen_id';
 var APK_CACHE_KEY = 'cc_apk_update_cache_v1';
-var APK_CHECK_TTL_MS = 6 * 60 * 60 * 1000;
+var APK_CHECK_TTL_MS = 30 * 60 * 1000; /* v1.2.11 — 6시간 → 30분 캐시 */
 var apkUpdate = { latest: null, loading: false, error: false }; /* latest: { releaseName, updatedAt, size, url, version, id } */
 
 var STORE_KEYS = {
@@ -1618,7 +1618,7 @@ function htmlSettings() {
 /* ============================================================
    v1.2.10 — 앱 업데이트 (APK): GitHub Releases apk-latest 확인
    - 새 빌드가 올라오면 설정 탭 · 상단 동기화 버튼에 빨간 알림 점
-   - 6시간 캐시 + '업데이트 확인' 수동 재조회
+   - v1.2.11 — 30분 캐시 + '업데이트 확인' 수동 재조회 + 백그라운드/탭 복귀 시 30분 지났으면 재확인
    ============================================================ */
 function apkReadJSON(key) {
   try { var raw = localStorage.getItem(key); return raw ? JSON.parse(raw) : null; } catch (e) { return null; }
@@ -3897,6 +3897,13 @@ function init() {
   render();
   registerServiceWorker();
   try { apkInit(); } catch (e) {}
+  /* v1.2.11 — 백그라운드/탭 복귀 시에도 마지막 확인 후 30분이 지났으면 자동 재확인 (30분 이내면 캐시 사용) */
+  try {
+    document.addEventListener('visibilitychange', function () {
+      if (document.visibilityState === 'visible') apkCheckUpdates(false);
+    });
+    window.addEventListener('focus', function () { apkCheckUpdates(false); });
+  } catch (e) {}
   /* v1.2.2 — 기기 ID(cc_device_id_v1)를 미리 만들어 네이티브 APK 브릿지가 읽어 갈 수 있게 합니다. */
   try { if (window.CoupleSync && typeof window.CoupleSync.getDeviceId === 'function') window.CoupleSync.getDeviceId(); } catch (e) {}
   startSyncFromSaved();

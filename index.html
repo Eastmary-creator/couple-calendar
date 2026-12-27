@@ -470,8 +470,8 @@
    - 모든 데이터는 localStorage에 자동 저장, 설정 시 Firestore와 동기화
    ============================================================ */
 
-var APP_VERSION = '1.2.11';
-var APP_UPDATED_AT = '2026.12.26 12:44'; /* v1.2.11 — 앱 업데이트 확인 30분 캐시 · 백그라운드 복귀 시 재확인 (KST) */
+var APP_VERSION = '1.2.12';
+var APP_UPDATED_AT = '2026.12.27 19:56'; /* v1.2.12 — HEIC/HEIF 사진 업로드 지원(자동 JPEG 변환 후 압축) (KST) */
 
 /* v1.2.10 — 앱 업데이트 (APK): GitHub Releases(apk-latest) 기준 새 빌드 감지 · 설치파일 바로 받기 */
 var APK_RELEASE_API = 'https://api.github.com/repos/Eastmary-creator/couple-calendar/releases/tags/apk-latest';
@@ -566,6 +566,11 @@ function evTimeText(e) {
    - 일정당 최대 4장, 긴 변 800px, webp 우선(미지원 시 jpeg) 품질 0.72
    - photos 배열(data URL 문자열) 총 바이트가 600KB를 넘으면
      640px · 0.55 → 0.42로 다시 압축, 그래도 넘으면 null
+   v1.2.12 — HEIC/HEIF 사진 업로드 지원
+   - 파일 선택기 accept에 .heic/.heif 포함
+   - 브라우저가 HEIC를 직접 디코딩하면(iOS Safari 등) 그대로 사용
+   - 못 하면(안드로이드 크롬·데스크톱) heic2any(로컬 vendor, 필요할 때만 lazy load)로
+     JPEG Blob으로 변환한 뒤 기존 압축 파이프라인으로 전달
    ============================================================ */
 var photoLimits = {
   maxCount: 4,
@@ -577,6 +582,13 @@ var photoLimits = {
   fallbackQ1: 0.55,
   fallbackQ2: 0.42
 };
+
+var HEIC_EXT_RE = /\.(heic|heif)$/i;
+var HEIC_BRANDS = ['heic', 'heix', 'hevc', 'hevx', 'heim', 'heis', 'hevm', 'hevs', 'mif1', 'msf1'];
+var HEIC2ANY_SRC = './vendor/heic2any.min.js?v=0.0.4';
+var HEIC2ANY_CDN = 'https://cdn.jsdelivr.net/npm/heic2any@0.0.4/dist/heic2any.min.js';
+var HEIC_NATIVE_TIMEOUT_MS = 6000;
+var _heic2anyPromise = null;
 
 var _webpSupport = null;
 function photoMime() {
@@ -614,12 +626,114 @@ function totalPhotoBytes(photos) {
 
 function photoKB(bytes) { return Math.max(0, Math.round(bytes / 1024)); }
 
-function loadPhotoImage(src) {
+function loadPhotoImage(src, timeoutMs) {
   return new Promise(function (resolve, reject) {
     var img = new Image();
-    img.onload = function () { resolve(img); };
-    img.onerror = function () { reject(new Error('이미지를 읽지 못했어요')); };
+    var done = false;
+    var timer = null;
+    function finish(ok) {
+      if (done) return;
+      done = true;
+      if (timer) clearTimeout(timer);
+      img.onload = null;
+      img.onerror = null;
+      if (ok) resolve(img);
+      else reject(new Error('이미지를 읽지 못했어요'));
+    }
+    img.onload = function () { finish(true); };
+    img.onerror = function () { finish(false); };
+    if (timeoutMs > 0) timer = setTimeout(function () { finish(false); }, timeoutMs);
     img.src = src;
+  });
+}
+
+/* ---------- v1.2.12 HEIC/HEIF 감지·변환 ---------- */
+function photoErr(code, msg) {
+  var e = new Error(msg || '사진을 처리하지 못했어요');
+  e.code = code || 'photo';
+  return e;
+}
+
+/* 확장자 또는 MIME으로 HEIC/HEIF 감지 (안드로이드·윈도우는 type이 빈 값/octet-stream으로 올 수 있음) */
+function isHeicFile(file) {
+  if (!file) return false;
+  var name = String(file.name || '');
+  var type = String(file.type || '').toLowerCase();
+  if (HEIC_EXT_RE.test(name)) return true;
+  return type === 'image/heic' || type === 'image/heif' || type === 'image/heic-sequence' || type === 'image/heif-sequence';
+}
+
+function isImageLikeFile(file) {
+  if (!file) return false;
+  var type = String(file.type || '').toLowerCase();
+  var name = String(file.name || '');
+  if (type.indexOf('image/') === 0) return true;
+  if (isHeicFile(file)) return true;
+  /* type이 비거나 application/octet-stream이면 파일 이름 확장자로 판단 */
+  if (!type || type === 'application/octet-stream') {
+    return /\.(jpe?g|png|gif|webp|bmp|avif|heic|heif)$/i.test(name);
+  }
+  return false;
+}
+
+/* 확장자·MIME이 잘못 와도 앞 12바이트의 ftyp 박스로 HEIC/HEIF를 판별 */
+function detectHeicFile(file) {
+  if (!file) return Promise.resolve(false);
+  if (isHeicFile(file)) return Promise.resolve(true);
+  return new Promise(function (resolve) {
+    try {
+      if (typeof file.slice !== 'function' || typeof FileReader === 'undefined') { resolve(false); return; }
+      var reader = new FileReader();
+      reader.onload = function () {
+        try {
+          var b = new Uint8Array(reader.result);
+          var sig = String.fromCharCode(b[4], b[5], b[6], b[7]);
+          var brand = String.fromCharCode(b[8], b[9], b[10], b[11]).toLowerCase();
+          resolve(sig === 'ftyp' && HEIC_BRANDS.indexOf(brand) >= 0);
+        } catch (e) { resolve(false); }
+      };
+      reader.onerror = function () { resolve(false); };
+      reader.readAsArrayBuffer(file.slice(0, 12));
+    } catch (e) { resolve(false); }
+  });
+}
+
+/* heic2any는 HEIC를 실제로 만났을 때만 불러옵니다 (초기 로딩 부담 0 · 로컬 우선, 실패 시 CDN 폴백) */
+function loadHeic2Any() {
+  if (typeof window.heic2any === 'function') return Promise.resolve(window.heic2any);
+  if (_heic2anyPromise) return _heic2anyPromise;
+  _heic2anyPromise = new Promise(function (resolve, reject) {
+    function inject(src, onFail) {
+      var s = document.createElement('script');
+      s.src = src;
+      s.async = true;
+      s.onload = function () {
+        if (typeof window.heic2any === 'function') resolve(window.heic2any);
+        else onFail();
+      };
+      s.onerror = onFail;
+      document.head.appendChild(s);
+    }
+    inject(HEIC2ANY_SRC, function () {
+      inject(HEIC2ANY_CDN, function () {
+        _heic2anyPromise = null;
+        reject(photoErr('heic-convert', 'HEIC 변환 도구를 불러오지 못했어요'));
+      });
+    });
+  });
+  return _heic2anyPromise;
+}
+
+function convertHeicToJpeg(file) {
+  return loadHeic2Any().then(function (heic2any) {
+    return heic2any({ blob: file, toType: 'image/jpeg', quality: 0.92 });
+  }).then(function (out) {
+    var blob = Array.isArray(out) ? out[0] : out;
+    if (!blob || !blob.size) throw photoErr('heic-convert', 'HEIC 사진을 변환하지 못했어요');
+    return blob;
+  }, function (err) {
+    if (err && err.code === 'heic-convert') throw err; /* 변환 도구 로드 실패는 그대로 전달 */
+    throw photoErr('heic-convert', 'HEIC 사진을 변환하지 못했어요'); /* heic2any는 {code:숫자,message} 객체로 거부함 */
   });
 }
 
@@ -639,15 +753,13 @@ function encodePhoto(img, maxSide, quality) {
   return canvas.toDataURL(mime, quality);
 }
 
-/* 파일 1장 → 압축 data URL (긴 변 800px · 품질 0.72 → 목표 80KB 초과 시 단계적으로 낮춤) */
-function compressPhotoFile(file) {
+/* Blob 1장 → 압축 data URL (긴 변 800px · 품질 0.72 → 목표 80KB 초과 시 단계적으로 낮춤)
+   opts.timeoutMs: 디코딩 대기 한도(HEIC 내장 디코딩 시도용) · opts.minLen: 결과 data URL 최소 길이(빈 디코딩 판별) */
+function compressPhotoBlob(blob, opts) {
+  opts = opts || {};
   return new Promise(function (resolve, reject) {
-    if (!file) { reject(new Error('사진 파일이 없어요')); return; }
-    if (file.type && String(file.type).indexOf('image/') !== 0) {
-      reject(new Error('이미지 파일만 첨부할 수 있어요')); return;
-    }
-    var url = URL.createObjectURL(file);
-    loadPhotoImage(url).then(function (img) {
+    var url = URL.createObjectURL(blob);
+    loadPhotoImage(url, opts.timeoutMs || 0).then(function (img) {
       try {
         var steps = [
           [photoLimits.maxSide, photoLimits.quality],
@@ -663,6 +775,10 @@ function compressPhotoFile(file) {
           if (best.length <= photoLimits.targetBytes) break;
         }
         URL.revokeObjectURL(url);
+        if (opts.minLen && (!best || best.indexOf('data:image/') !== 0 || best.length < opts.minLen)) {
+          reject(photoErr('decode', '이미지를 읽지 못했어요'));
+          return;
+        }
         resolve(best);
       } catch (e) {
         URL.revokeObjectURL(url);
@@ -671,6 +787,28 @@ function compressPhotoFile(file) {
     }).catch(function (err) {
       URL.revokeObjectURL(url);
       reject(err);
+    });
+  });
+}
+
+/* 파일 1장 → 압축 data URL (긴 변 800px · 품질 0.72 → 목표 80KB 초과 시 단계적으로 낮춤)
+   v1.2.12 — HEIC/HEIF는 브라우저 내장 디코딩 우선 → 실패 시 heic2any로 JPEG 변환 후 같은 압축 경로 */
+function compressPhotoFile(file, heicKnown) {
+  var detected = (typeof heicKnown === 'boolean') ? Promise.resolve(heicKnown) : detectHeicFile(file);
+  return detected.then(function (heic) {
+    if (!file) throw photoErr('not-image', '사진 파일이 없어요');
+    if (!heic) {
+      if (!isImageLikeFile(file)) throw photoErr('not-image', '이미지 파일만 첨부할 수 있어요');
+      return compressPhotoBlob(file);
+    }
+    /* 1) iOS Safari 등 HEIC를 직접 디코딩할 수 있는 환경이면 그대로 사용 */
+    return compressPhotoBlob(file, { timeoutMs: HEIC_NATIVE_TIMEOUT_MS, minLen: 512 }).catch(function () {
+      /* 2) 안 되면 heic2any로 JPEG Blob 변환 → 기존 압축 파이프라인 */
+      return convertHeicToJpeg(file).then(function (jpegBlob) {
+        return compressPhotoBlob(jpegBlob).catch(function () {
+          throw photoErr('heic-convert', 'HEIC 사진을 변환하지 못했어요');
+        });
+      });
     });
   });
 }
@@ -2012,7 +2150,9 @@ function photoStatusText(st) {
   if (!st) return '';
   var photos = st.photos || [];
   if (st.photoBusy) {
-    return '사진 압축 중...' + (st.photoNote ? ' ' + st.photoNote : '');
+    /* v1.2.12 — HEIC 변환 중에는 안내 문구를 바꿔 보여줌 */
+    var stageText = st.photoStage === 'heic' ? 'HEIC 사진 변환 중…' : '사진 압축 중...';
+    return stageText + (st.photoNote ? ' ' + st.photoNote : '');
   }
   return photos.length + '/' + photoLimits.maxCount + '장 · 약 ' + photoKB(totalPhotoBytes(photos)) + 'KB';
 }
@@ -2030,13 +2170,14 @@ function htmlPhotoBlock(photos, st) {
       + '</div>';
   }
   if (photos.length < photoLimits.maxCount) {
+    var addLabel = busy ? (st && st.photoStage === 'heic' ? '변환 중' : '압축 중') : '사진 추가';
     h += '<button type="button" class="photo-add" data-action="pick-photos"' + (busy ? ' disabled' : '') + '>'
-      + '<span class="photo-add-plus">+</span><span>' + (busy ? '압축 중' : '사진 추가') + '</span></button>';
+      + '<span class="photo-add-plus">+</span><span>' + addLabel + '</span></button>';
   }
   h += '</div>'
-    + '<div class="photo-status"><span class="photo-usage">' + esc(photoStatusText(st)) + '</span><span class="hint">최대 ' + photoLimits.maxCount + '장 · 자동 ' + photoLimits.maxSide + 'px 압축</span></div>';
+    + '<div class="photo-status"><span class="photo-usage">' + esc(photoStatusText(st)) + '</span><span class="hint">최대 ' + photoLimits.maxCount + '장 · 자동 ' + photoLimits.maxSide + 'px 압축 · HEIC 지원</span></div>';
   if (st && st.photoMsg) h += '<div class="photo-msg">' + esc(st.photoMsg) + '</div>';
-  h += '<input type="file" id="fPhotos" accept="image/*" multiple class="hidden">';
+  h += '<input type="file" id="fPhotos" accept="image/*,.heic,.heif,image/heic,image/heif" multiple class="hidden">';
   return h;
 }
 
@@ -2068,15 +2209,25 @@ function handlePhotoFiles(fileList) {
 
   var added = [];
   var failed = 0;
+  var failedHeic = 0;
   var chain = Promise.resolve();
   take.forEach(function (file) {
     chain = chain.then(function () {
-      return compressPhotoFile(file).then(function (dataUrl) {
-        added.push(dataUrl);
-        st.photoNote = photoKB(dataUrl.length) + 'KB';
-        st.photos = prevPhotos.concat(added);
+      return detectHeicFile(file).then(function (isHeic) {
+        /* v1.2.12 — HEIC면 변환 중 안내, 아니면 압축 중 안내 */
+        st.photoStage = isHeic ? 'heic' : 'compress';
         refreshPhotoBlock(st);
-      }).catch(function () { failed++; });
+        return compressPhotoFile(file, isHeic).then(function (dataUrl) {
+          added.push(dataUrl);
+          st.photoNote = photoKB(dataUrl.length) + 'KB';
+          st.photos = prevPhotos.concat(added);
+          st.photoStage = '';
+          refreshPhotoBlock(st);
+        }).catch(function (err) {
+          failed++;
+          if (err && err.code === 'heic-convert') failedHeic++;
+        });
+      });
     });
   });
 
@@ -2089,6 +2240,7 @@ function handlePhotoFiles(fileList) {
   }).then(function (res) {
     st.photoBusy = false;
     st.photoNote = '';
+    st.photoStage = '';
     var msgs = [];
     if (res && res.fitted) {
       st.photos = res.fitted;
@@ -2097,13 +2249,18 @@ function handlePhotoFiles(fileList) {
       st.photos = prevPhotos;
       msgs.push('사진 용량이 너무 커요 · 합계 ' + photoKB(photoLimits.totalBytes) + 'KB를 넘어 첨부하지 않았어요.');
     }
-    if (failed) msgs.push('사진 ' + failed + '장을 읽지 못했어요 · JPG/PNG 사진으로 다시 시도해 주세요.');
+    if (failed) {
+      var otherFailed = failed - failedHeic;
+      if (failedHeic) msgs.push('HEIC 사진 ' + failedHeic + '장을 변환하지 못했어요 · JPG나 PNG로 저장해서 다시 시도해 주세요.');
+      if (otherFailed) msgs.push('사진 ' + otherFailed + '장을 읽지 못했어요 · JPG/PNG 사진으로 다시 시도해 주세요.');
+    }
     if (skipped) msgs.push('사진은 최대 ' + photoLimits.maxCount + '장까지라 ' + skipped + '장은 건너뛰었어요.');
     st.photoMsg = msgs.join(' ');
     refreshPhotoBlock(st);
   }).catch(function () {
     st.photoBusy = false;
     st.photoNote = '';
+    st.photoStage = '';
     st.photos = prevPhotos;
     st.photoMsg = '사진을 압축하지 못했어요 · 다른 사진으로 다시 시도해 주세요.';
     refreshPhotoBlock(st);
@@ -2446,6 +2603,7 @@ function openEventEditor(id, dateISO, returnDay) {
     returnDay: returnDay || null,
     photos: ev ? normalizePhotos(ev.photos) : [],
     photoBusy: false,
+    photoStage: '',
     photoNote: '',
     photoMsg: ''
   };
